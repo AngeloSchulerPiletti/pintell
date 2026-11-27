@@ -7,8 +7,10 @@ import { getToken } from '../node/token'
 import { addJsxSourceAttrs, addVueSourceAttrs } from './source-attrs'
 
 export interface PintellOptions {
-  /** Accent color of the widget. Defaults to Nuxt green #00DC82. */
+  /** Accent color of the widget. Defaults to caramel brown #C98A55. */
   accent?: string
+  /** Background color of the widget. Defaults to navy green #0E2A26. */
+  background?: string
   /** Turn individual shortcuts off. All are on by default. */
   shortcuts?: ShortcutOptions
   /** Add data-pintell-src="file:line:col" to elements so Claude gets exact source locations. Defaults to true. */
@@ -46,7 +48,7 @@ export default function pintell(options: PintellOptions = {}): Plugin {
     load(id) {
       if (id !== RESOLVED_ENTRY)
         return
-      const config = { port, token: getToken(), root, accent: options.accent, shortcuts: options.shortcuts }
+      const config = { port, token: getToken(), root, accent: options.accent, background: options.background, shortcuts: options.shortcuts }
       return `import { mount } from 'pintell'\nmount(${JSON.stringify(config)})\n`
     },
     transformIndexHtml() {

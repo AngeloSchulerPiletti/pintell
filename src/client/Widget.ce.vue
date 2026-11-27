@@ -2,7 +2,7 @@
 import type { Shots } from './capture'
 import type { BridgeToBrowser, ClientConfig, CommentStatus, PintellComment, PintellElement, PintellSettings, SessionInfo } from '../shared/types'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
-import { DEFAULT_ACCENT, DEFAULT_PORT } from '../shared/constants'
+import { DEFAULT_ACCENT, DEFAULT_BACKGROUND, DEFAULT_PORT } from '../shared/constants'
 import { captureShots } from './capture'
 import { describeElement, findElement, inspectElement } from './inspect'
 import { altClickLabel, listenShortcuts, toggleLabel } from './shortcuts'
@@ -35,6 +35,7 @@ const STATUS_LABEL: Record<CommentStatus, string> = {
 const LAUNCHER_SIZE = 48
 const host = shallowRef<HTMLElement | null>(null)
 const accent = computed(() => props.config.accent ?? DEFAULT_ACCENT)
+const background = computed(() => props.config.background ?? DEFAULT_BACKGROUND)
 const port = computed(() => props.config.port ?? DEFAULT_PORT)
 const rootKey = computed(() => `pintell:${props.config.root ?? location.host}`)
 
@@ -456,7 +457,7 @@ watch([visible, comments], () => nextTick(updatePins))
   <div
     ref="rootEl"
     class="pt"
-    :style="{ '--accent': accent }"
+    :style="{ '--accent': accent, '--bg': background }"
   >
     <div
       v-if="picking"
@@ -923,9 +924,9 @@ button:disabled {
 }
 
 .pt {
-  --bg: #0a0a0a;
-  --surface: rgba(255, 255, 255, 0.06);
-  --surface-hover: rgba(255, 255, 255, 0.1);
+  --on-accent: var(--bg);
+  --surface: rgba(255, 255, 255, 0.07);
+  --surface-hover: rgba(255, 255, 255, 0.12);
   --muted: rgba(255, 255, 255, 0.56);
   --ring: rgba(255, 255, 255, 0.12);
   --glow: color-mix(in srgb, var(--accent) 45%, transparent);
@@ -1155,7 +1156,7 @@ textarea::placeholder {
 
 .pt-button-primary {
   background: var(--accent);
-  color: #000;
+  color: var(--on-accent);
   box-shadow: 0 0 16px var(--glow);
 }
 
@@ -1197,7 +1198,7 @@ textarea::placeholder {
   height: 24px;
   border-radius: 8px;
   background: var(--accent);
-  color: #000;
+  color: var(--on-accent);
   box-shadow: 0 0 16px var(--glow);
 }
 
@@ -1362,7 +1363,7 @@ textarea::placeholder {
   height: 24px;
   border-radius: 999px;
   background: var(--accent);
-  color: #000;
+  color: var(--on-accent);
   font-size: 12px;
   font-weight: 700;
 }
@@ -1488,7 +1489,7 @@ textarea::placeholder {
 
 .pt-switch:checked::after {
   transform: translateX(16px);
-  background: #000;
+  background: var(--bg);
 }
 
 .pt-shortcuts {
@@ -1559,7 +1560,7 @@ textarea::placeholder {
   padding: 0 4px;
   border-radius: 999px;
   background: var(--accent);
-  color: #000;
+  color: var(--on-accent);
   font-size: 12px;
   font-weight: 700;
   line-height: 20px;

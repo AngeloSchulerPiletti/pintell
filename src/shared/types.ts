@@ -69,6 +69,7 @@ export interface ClientConfig {
   token: string
   root?: string
   accent?: string
+  background?: string
   shortcuts?: ShortcutOptions
 }
 

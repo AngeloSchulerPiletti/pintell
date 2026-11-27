@@ -156,7 +156,8 @@ Plugin options (Vite and Nuxt):
 
 ```ts
 pintell({
-  accent: '#00DC82', // neon accent color
+  accent: '#C98A55', // glowing accent color
+  background: '#0E2A26', // panel color
   shortcuts: { toggle: true, altClick: true, doubleC: true },
   sourceAttrs: true, // add data-pintell-src="file:line:col" to elements in dev
 })
