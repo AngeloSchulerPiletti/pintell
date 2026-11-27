@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "pintell": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/dist/pintell.mjs", "mcp"]
+    }
+  }
+}

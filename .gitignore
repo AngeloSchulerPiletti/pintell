@@ -1,0 +1,8 @@
+node_modules
+dist
+!claude-plugin/dist
+.pintell
+*.log
+.DS_Store
+.nuxt
+.output

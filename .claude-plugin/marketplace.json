@@ -1,0 +1,13 @@
+{
+  "name": "pintell",
+  "owner": { "name": "Bruna Fusiger", "url": "https://github.com/BrunaFusiger" },
+  "metadata": { "description": "Comment on your running frontend, talk to Claude in the terminal." },
+  "plugins": [
+    {
+      "name": "pintell",
+      "source": "./claude-plugin",
+      "description": "Pin comments on UI elements in the browser and send them, with element details and screenshots, to a Claude Code session.",
+      "version": "0.1.0"
+    }
+  ]
+}

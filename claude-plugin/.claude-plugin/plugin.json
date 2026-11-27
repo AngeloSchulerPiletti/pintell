@@ -1,0 +1,10 @@
+{
+  "name": "pintell",
+  "version": "0.1.0",
+  "description": "Pin comments on your running frontend in the browser and send them to this Claude Code session, with element details and screenshots.",
+  "author": { "name": "Bruna Fusiger", "url": "https://github.com/BrunaFusiger" },
+  "homepage": "https://github.com/BrunaFusiger/pintell",
+  "repository": "https://github.com/BrunaFusiger/pintell",
+  "license": "MIT",
+  "keywords": ["frontend", "vue", "react", "nuxt", "feedback", "comments", "screenshots"]
+}

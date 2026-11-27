@@ -1,0 +1,123 @@
+import { execFileSync } from 'node:child_process'
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import process from 'node:process'
+import { DATA_DIR } from '../shared/constants'
+import { ensureBridge, notifyBridge } from './ensure-bridge'
+import { findClaudePid, listSessions, readSession, removeSession, writeSession } from './registry'
+import { deleteSessionData, listSessionFolders, readComments, readSettings } from './store'
+import { getToken } from './token'
+
+interface HookInput {
+  session_id: string
+  cwd: string
+  hook_event_name?: string
+  source?: string
+  reason?: string
+  prompt?: string
+  session_title?: string
+}
+
+async function readInput(): Promise<HookInput> {
+  let raw = ''
+  for await (const chunk of process.stdin)
+    raw += chunk
+  return JSON.parse(raw || '{}')
+}
+
+function ignoreDataDir(cwd: string) {
+  try {
+    const gitDir = execFileSync('git', ['rev-parse', '--git-dir'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+    try {
+      execFileSync('git', ['check-ignore', '-q', `${DATA_DIR}/probe`], { cwd, stdio: 'ignore' })
+      return
+    }
+    catch {}
+    const exclude = join(cwd, gitDir, 'info', 'exclude')
+    mkdirSync(join(cwd, gitDir, 'info'), { recursive: true })
+    const current = existsSync(exclude) ? readFileSync(exclude, 'utf8') : ''
+    appendFileSync(exclude, `${current && !current.endsWith('\n') ? '\n' : ''}${DATA_DIR}/\n`)
+  }
+  catch {}
+}
+
+async function sweepOrphans(cwd: string) {
+  const settings = await readSettings(cwd)
+  if (!settings.deleteOnSessionEnd)
+    return
+  const alive = new Set((await listSessions()).map(session => session.id))
+  for (const folder of await listSessionFolders(cwd)) {
+    if (!alive.has(folder))
+      await deleteSessionData(cwd, folder)
+  }
+}
+
+function titleFrom(input: HookInput, current: string | null) {
+  if (input.session_title)
+    return input.session_title
+  if (current)
+    return current
+  const prompt = input.prompt?.replace(/\s+/g, ' ').trim()
+  return prompt ? prompt.slice(0, 60) : null
+}
+
+/**
+ * Runs one of the Claude Code hooks the Pintell plugin registers.
+ */
+export async function runHook(name: string, cliPath: string) {
+  const input = await readInput()
+  if (!input.session_id)
+    return
+  const cwd = input.cwd || process.cwd()
+  const now = new Date().toISOString()
+
+  if (name === 'session-start') {
+    const previous = await readSession(input.session_id)
+    await writeSession({
+      id: input.session_id,
+      pid: findClaudePid(),
+      cwd,
+      title: titleFrom(input, previous?.title ?? null),
+      startedAt: previous?.startedAt ?? now,
+      lastActive: now,
+      socket: process.env.CLAUDE_CODE_MESSAGING_SOCKET ?? null,
+      socketToken: process.env.CLAUDE_CODE_MESSAGING_TOKEN ?? null,
+    })
+    ignoreDataDir(cwd)
+    await sweepOrphans(cwd)
+    await ensureBridge(cliPath)
+    await notifyBridge(getToken())
+    return
+  }
+
+  if (name === 'prompt') {
+    const record = await readSession(input.session_id)
+    if (record) {
+      record.lastActive = now
+      record.title = titleFrom(input, record.title)
+      record.socket = process.env.CLAUDE_CODE_MESSAGING_SOCKET ?? record.socket
+      record.socketToken = process.env.CLAUDE_CODE_MESSAGING_TOKEN ?? record.socketToken
+      await writeSession(record)
+    }
+    const waiting = (await readComments(record?.cwd ?? cwd, input.session_id)).filter(comment => comment.status === 'sent')
+    if (waiting.length) {
+      process.stdout.write(JSON.stringify({
+        hookSpecificOutput: {
+          hookEventName: 'UserPromptSubmit',
+          additionalContext: `Pintell: ${waiting.length} new comment(s) from the browser are waiting. Call pintell_get_comments to read them.`,
+        },
+      }))
+    }
+    return
+  }
+
+  if (name === 'session-end') {
+    const record = await readSession(input.session_id)
+    const projectDir = record?.cwd ?? cwd
+    await removeSession(input.session_id)
+    const settings = await readSettings(projectDir)
+    if (settings.deleteOnSessionEnd)
+      await deleteSessionData(projectDir, input.session_id)
+    await notifyBridge(getToken())
+  }
+}
