@@ -116,7 +116,7 @@ const title = computed(() => {
     return 'Start Claude Code to begin'
   switch (phase.value) {
     case 'picking':
-      return 'Select an element to talk to Claude'
+      return comments.value.length ? 'Select another element' : 'Select an element to talk to Claude'
     case 'writing':
       return 'Tell Claude what to change'
     case 'ready':
@@ -538,6 +538,9 @@ watch(draft, (value) => {
     if (panels.some(panel => overlaps(card, panel))) {
       menuOpen.value = false
       settingsOpen.value = false
+      const box = stackEl.value.getBoundingClientRect()
+      stackEl.value.style.setProperty('--fly-x', `${window.innerWidth - 16 - box.right}px`)
+      stackEl.value.style.setProperty('--fly-y', `${window.innerHeight - 16 - box.bottom}px`)
       stackHidden.value = true
     }
   })
@@ -570,8 +573,6 @@ onMounted(() => {
   window.addEventListener('resize', updatePins)
   pinTimer = setInterval(updatePins, 500)
   ;(window as any).pintell = { open, close, toggle }
-  if (visible.value)
-    startPicking()
 })
 
 onBeforeUnmount(() => {
@@ -674,6 +675,24 @@ watch([visible, comments], () => nextTick(updatePins))
           </button>
         </div>
       </form>
+    </Transition>
+
+    <Transition name="pt-mini">
+      <button
+        v-if="visible && stackHidden"
+        type="button"
+        class="pt-mini"
+        title="Pintell is waiting while you write"
+        @click="stackHidden = false"
+      >
+        <img
+          :src="pinImage"
+          alt=""
+          draggable="false"
+        >
+        <strong>Pintell</strong>
+        <span>{{ drafts.length ? `${drafts.length} ready` : 'writing' }}</span>
+      </button>
     </Transition>
 
     <Transition name="pt-rise">
@@ -1347,16 +1366,63 @@ textarea::placeholder {
 }
 
 .pt-stack {
-  transition: opacity 280ms var(--ease), translate 360ms var(--ease), filter 280ms var(--ease);
+  transition: opacity 360ms var(--ease), translate 520ms var(--ease), scale 520ms var(--ease), filter 360ms var(--ease);
   user-select: none;
   -webkit-user-select: none;
 }
 
 .pt-stack-hidden {
   opacity: 0;
-  translate: 0 24px;
-  filter: blur(8px);
+  translate: var(--fly-x, 0) var(--fly-y, 24px);
+  scale: 0.24;
+  filter: blur(6px);
+  transform-origin: 100% 100%;
   pointer-events: none !important;
+}
+
+.pt-mini {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 16px 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper);
+  box-shadow: var(--float);
+  color: var(--muted);
+  font-size: 13px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.pt-mini img {
+  width: 12px;
+  height: 28px;
+  animation: pt-sway 2.4s var(--ease) infinite;
+}
+
+.pt-mini strong {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.pt-mini-enter-active {
+  transition: opacity 240ms var(--ease) 160ms, scale 520ms var(--spring) 160ms;
+}
+
+.pt-mini-leave-active {
+  transition: opacity 160ms var(--ease), scale 200ms var(--ease);
+}
+
+.pt-mini-enter-from,
+.pt-mini-leave-to {
+  opacity: 0;
+  scale: 0.6;
 }
 
 .pt-stack-hidden > * {

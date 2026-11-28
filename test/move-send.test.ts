@@ -1,0 +1,53 @@
+import { afterAll, expect, test } from 'bun:test'
+import { spawn, spawnSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+const CLI = join(import.meta.dir, '..', 'claude-plugin', 'dist', 'pintell.mjs')
+const PORT = 47930
+const home = mkdtempSync(join(tmpdir(), 'pintell-ms-home-'))
+const project = mkdtempSync(join(tmpdir(), 'pintell-ms-project-'))
+const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAAABJRU5ErkJggg=='
+const a = spawn('sleep', ['120'], { stdio: 'ignore' })
+const b = spawn('sleep', ['120'], { stdio: 'ignore' })
+const { CLAUDE_CODE_MESSAGING_SOCKET, CLAUDE_CODE_MESSAGING_TOKEN, ...clean } = process.env
+const env = (pid: number) => ({ ...clean, PINTELL_HOME: home, PINTELL_PORT: String(PORT), CLAUDE_PID: String(pid) }) as Record<string, string>
+const hook = (name: string, input: object, pid: number) => spawnSync('node', [CLI, 'hook', name], { input: JSON.stringify(input), env: env(pid) })
+const element = { selector: 'body', xpath: '/html[1]/body[1]', tag: 'body', text: '', html: '', components: [], source: null, rect: { x: 0, y: 0, width: 1, height: 1 }, offsetX: 0, offsetY: 0 }
+const comment = (text: string) => ({ url: 'x', path: '/', pageTitle: '', viewport: { width: 1, height: 1, dpr: 1 }, colorScheme: 'light', element, text })
+
+afterAll(() => {
+  spawnSync('sh', ['-c', `lsof -ti tcp:${PORT} -sTCP:LISTEN | xargs kill 2>/dev/null`])
+  a.kill(); b.kill()
+  rmSync(home, { recursive: true, force: true }); rmSync(project, { recursive: true, force: true })
+})
+
+test('a draft moved to another session survives adding another comment and sending', async () => {
+  hook('session-start', { session_id: 'sa', cwd: project }, a.pid!)
+  hook('session-start', { session_id: 'sb', cwd: project }, b.pid!)
+  const token = readFileSync(join(home, 'token'), 'utf8').trim()
+  const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws?token=${token}`, { headers: { origin: 'http://localhost:3000' } } as any)
+  const inbox: any[] = []
+  ws.onmessage = e => inbox.push(JSON.parse(String(e.data)))
+  await new Promise(r => (ws.onopen = r))
+  const send = (m: object) => ws.send(JSON.stringify(m))
+  const until = async (fn: (m: any) => boolean) => { for (let i = 0; i < 100; i++) { const hit = inbox.find(fn); if (hit) return hit; await new Promise(r => setTimeout(r, 30)) } throw new Error('timeout') }
+  send({ type: 'hello', role: 'browser' })
+  await until(m => m.type === 'sessions' && m.sessions.length === 2)
+  send({ type: 'subscribe', sessionId: 'sb' })
+  send({ type: 'add', sessionId: 'sb', comment: comment('junk draft'), shots: { element: PNG } })
+  await until(m => m.type === 'comments' && m.sessionId === 'sb' && m.comments.length === 1)
+  send({ type: 'move', from: 'sb', to: 'sa' })
+  send({ type: 'subscribe', sessionId: 'sa' })
+  send({ type: 'add', sessionId: 'sa', comment: comment('live test'), shots: { element: PNG } })
+  await until(m => m.type === 'comments' && m.sessionId === 'sa' && m.comments.length === 2)
+  inbox.length = 0
+  send({ type: 'send', sessionId: 'sa', wake: true })
+  const after = await until(m => m.type === 'comments' && m.sessionId === 'sa' && m.comments.every((c: any) => c.status === 'sent'))
+  expect(after.comments.map((c: any) => c.text).sort()).toEqual(['junk draft', 'live test'])
+  const file = JSON.parse(readFileSync(join(project, '.pintell', 'sa', 'comments.json'), 'utf8'))
+  expect(file).toHaveLength(2)
+  expect(existsSync(join(project, '.pintell', 'sa', 'screenshots', `${file[0].id}-element.png`))).toBe(true)
+  ws.close()
+}, 20_000)
