@@ -389,7 +389,11 @@ function startPicking() {
   PICK_SWALLOW.forEach(name => window.addEventListener(name, swallow, true))
 }
 
+let pausedAt = 0
+
 function stopPicking() {
+  if (picking.value)
+    pausedAt = Date.now()
   picking.value = false
   hover.value = null
   document.documentElement.style.removeProperty('cursor')
@@ -494,7 +498,7 @@ function remove(comment: PintellComment) {
 }
 
 function send() {
-  if (!sessionId.value || !drafts.value.length)
+  if (!sessionId.value || !drafts.value.length || Date.now() - pausedAt < 500)
     return
   stopPicking()
   listOpen.value = false
@@ -865,10 +869,17 @@ onBeforeUnmount(() => slotObserver?.disconnect())
                 <button
                   type="button"
                   class="pt-add"
-                  :disabled="picking || !session"
-                  @click="startPicking"
+                  :class="{ 'pt-add-on': picking }"
+                  :disabled="!session"
+                  :title="picking ? 'Pause selecting' : 'Add a comment'"
+                  @click="picking ? stopPicking() : startPicking()"
                 >
+                  <span
+                    v-if="picking"
+                    class="pt-add-dot"
+                  />
                   <svg
+                    v-else
                     viewBox="0 0 24 24"
                     width="14"
                     height="14"
@@ -877,7 +888,11 @@ onBeforeUnmount(() => slotObserver?.disconnect())
                     stroke-width="2"
                     stroke-linecap="round"
                   ><path d="M12 5v14M5 12h14" /></svg>
-                  {{ picking ? 'Selecting' : 'Add' }}
+                  <span
+                    v-if="picking"
+                    class="pt-add-label"
+                  ><span class="pt-add-idle">Selecting</span><span class="pt-add-hover">Pause</span></span>
+                  <span v-else>Add</span>
                 </button>
                 <button
                   type="button"
@@ -1180,7 +1195,21 @@ onBeforeUnmount(() => slotObserver?.disconnect())
             mode="out-in"
           >
             <button
-              v-if="drafts.length"
+              v-if="picking"
+              key="pause"
+              type="button"
+              class="pt-pause"
+              title="Pause selecting so you can use the page"
+              @click="stopPicking"
+            >
+              Pause <kbd>Esc</kbd>
+            </button>
+            <span
+              v-else-if="draft"
+              key="writing"
+            />
+            <button
+              v-else-if="drafts.length"
               key="send"
               type="button"
               class="pt-button pt-button-ink pt-cta"
@@ -1190,7 +1219,7 @@ onBeforeUnmount(() => slotObserver?.disconnect())
               Send to Claude
             </button>
             <button
-              v-else-if="!picking && !draft"
+              v-else
               key="select"
               type="button"
               class="pt-button pt-button-quiet pt-cta"
@@ -1199,12 +1228,6 @@ onBeforeUnmount(() => slotObserver?.disconnect())
             >
               Select element
             </button>
-            <span
-              v-else
-              key="esc"
-              class="pt-hint"
-              title="Press Esc to pause"
-            ><kbd>Esc</kbd></span>
           </Transition>
           <button
             type="button"
@@ -1858,10 +1881,60 @@ textarea::placeholder {
   background: #ededed;
 }
 
-.pt-add:disabled {
-  opacity: 1;
+.pt-add-on,
+.pt-add-on:hover:not(:disabled) {
   background: var(--tint);
   color: var(--accent);
+}
+
+.pt-add-dot {
+  width: 6px;
+  height: 6px;
+  margin: 0 4px;
+  border-radius: 999px;
+  background: currentColor;
+  animation: pt-pulse 1.4s var(--ease) infinite;
+}
+
+.pt-add-label {
+  display: inline-grid;
+}
+
+.pt-add-idle,
+.pt-add-hover {
+  grid-area: 1 / 1;
+  transition: opacity 160ms var(--ease);
+}
+
+.pt-add-hover,
+.pt-add-on:hover .pt-add-idle {
+  opacity: 0;
+}
+
+.pt-add-on:hover .pt-add-hover {
+  opacity: 1;
+}
+
+.pt-pause {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 8px 0 12px;
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 13px;
+  transition: background 200ms var(--ease), color 200ms var(--ease);
+}
+
+.pt-pause:hover {
+  background: var(--subtle);
+  color: var(--ink);
+}
+
+.pt-pause kbd {
+  margin: 0;
 }
 
 .pt-link {
