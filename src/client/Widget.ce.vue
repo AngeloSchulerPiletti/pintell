@@ -497,6 +497,7 @@ function send() {
   if (!sessionId.value || !drafts.value.length)
     return
   stopPicking()
+  listOpen.value = false
   bridge?.send({ type: 'send', sessionId: sessionId.value, wake: true })
 }
 
