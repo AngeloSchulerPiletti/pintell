@@ -1,6 +1,6 @@
 {
   "name": "pintell",
-  "version": "0.3.7",
+  "version": "0.3.8",
   "description": "Pin comments on your running frontend and send them to a Claude Code session in your terminal.",
   "type": "module",
   "license": "MIT",
@@ -54,7 +54,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "rm -rf dist && vite build && tsup && tsc -p tsconfig.types.json",
+    "build": "rm -rf dist && vite build && tsup && tsc -p tsconfig.types.json && cp src/nuxt/nuxt-plugin.d.mts dist/nuxt-plugin.d.mts",
     "dev:client": "vite build --watch",
     "typecheck": "vue-tsc --noEmit",
     "test": "bun test",
