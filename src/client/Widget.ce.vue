@@ -42,6 +42,9 @@ const rootEl = ref<HTMLElement>()
 const stackEl = ref<HTMLElement>()
 const draftEl = ref<HTMLElement>()
 const stackHidden = ref(false)
+const mini = ref<{ x: number, y: number, side: 'left' | 'right' }>({ x: 0, y: 0, side: 'right' })
+const MINI_WIDTH = 160
+const MINI_HEIGHT = 40
 const draftInput = ref<HTMLTextAreaElement>()
 const accent = computed(() => props.config.accent ?? DEFAULT_ACCENT)
 const paper = computed(() => props.config.background ?? DEFAULT_BACKGROUND)
@@ -539,8 +542,16 @@ watch(draft, (value) => {
       menuOpen.value = false
       settingsOpen.value = false
       const box = stackEl.value.getBoundingClientRect()
-      stackEl.value.style.setProperty('--fly-x', `${window.innerWidth - 16 - box.right}px`)
-      stackEl.value.style.setProperty('--fly-y', `${window.innerHeight - 16 - box.bottom}px`)
+      const dockBox = stackEl.value.querySelector('.pt-dock')?.getBoundingClientRect() ?? box
+      const top = Math.min(dockBox.bottom - MINI_HEIGHT, window.innerHeight - MINI_HEIGHT - 16)
+      const right = new DOMRect(dockBox.right - MINI_WIDTH, top, MINI_WIDTH, MINI_HEIGHT)
+      const left = new DOMRect(dockBox.left, top, MINI_WIDTH, MINI_HEIGHT)
+      const side = !overlaps(card, right) || overlaps(card, left) ? 'right' : 'left'
+      const spot = side === 'right' ? right : left
+      mini.value = { x: side === 'right' ? window.innerWidth - dockBox.right : dockBox.left, y: spot.y, side }
+      stackEl.value.style.setProperty('--fly-x', `${(side === 'right' ? spot.right - box.right : spot.left - box.left)}px`)
+      stackEl.value.style.setProperty('--fly-y', `${spot.bottom - box.bottom}px`)
+      stackEl.value.style.setProperty('--fly-origin', side === 'right' ? '100% 100%' : '0% 100%')
       stackHidden.value = true
     }
   })
@@ -682,7 +693,9 @@ watch([visible, comments], () => nextTick(updatePins))
         v-if="visible && stackHidden"
         type="button"
         class="pt-mini"
-        title="Pintell is waiting while you write"
+        :class="`pt-mini-${mini.side}`"
+        :style="{ [mini.side]: `${mini.x}px`, top: `${mini.y}px` }"
+        title="Show Pintell"
         @click="stackHidden = false"
       >
         <img
@@ -1376,14 +1389,12 @@ textarea::placeholder {
   translate: var(--fly-x, 0) var(--fly-y, 24px);
   scale: 0.24;
   filter: blur(6px);
-  transform-origin: 100% 100%;
+  transform-origin: var(--fly-origin, 100% 100%);
   pointer-events: none !important;
 }
 
 .pt-mini {
   position: fixed;
-  right: 16px;
-  bottom: 16px;
   pointer-events: auto;
   display: flex;
   align-items: center;
@@ -1417,6 +1428,14 @@ textarea::placeholder {
 
 .pt-mini-leave-active {
   transition: opacity 160ms var(--ease), scale 200ms var(--ease);
+}
+
+.pt-mini-right {
+  transform-origin: 100% 50%;
+}
+
+.pt-mini-left {
+  transform-origin: 0% 50%;
 }
 
 .pt-mini-enter-from,
