@@ -83,6 +83,9 @@ try {
   })
   await new Promise(r => setTimeout(r, 1200))
   await page.screenshot({ path: join(out, `${example}-5-sent.png`) })
+  await page.evaluate(() => [...document.querySelector('pintell-widget').shadowRoot.querySelectorAll('button')].find(b => b.title === 'Settings')?.click())
+  await new Promise(r => setTimeout(r, 900))
+  await page.screenshot({ path: join(out, `${example}-6-settings.png`) })
   const folder = join(exampleDir, '.pintell', 'browser-check')
   const comments = JSON.parse(readFileSync(join(folder, 'comments.json'), 'utf8'))
   console.log(JSON.stringify({

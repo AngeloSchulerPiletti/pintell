@@ -56,6 +56,7 @@ export interface SessionInfo {
   startedAt: string
   lastActive: string
   canWake: boolean
+  channel: boolean
 }
 
 export interface ShortcutOptions {

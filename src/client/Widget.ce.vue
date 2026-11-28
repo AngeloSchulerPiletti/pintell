@@ -50,6 +50,9 @@ const connected = ref(false)
 const sessions = ref<SessionInfo[]>([])
 const sessionId = ref<string | null>(null)
 const menuOpen = ref(false)
+const settingsOpen = ref(false)
+const copied = ref(false)
+const CHANNEL_COMMAND = 'claude --dangerously-load-development-channels plugin:pintell@pintell'
 const listOpen = ref(true)
 const comments = ref<PintellComment[]>([])
 const settings = ref<PintellSettings>({ deleteOnSessionEnd: true, wakeOnSend: true, screenshots: true })
@@ -175,6 +178,27 @@ function pickDefaultSession(list: SessionInfo[]) {
   return [...pool].sort((a, b) => b.lastActive.localeCompare(a.lastActive))[0]?.id ?? null
 }
 
+function toggleMenu() {
+  settingsOpen.value = false
+  menuOpen.value = !menuOpen.value
+}
+
+function toggleSettings() {
+  menuOpen.value = false
+  settingsOpen.value = !settingsOpen.value
+}
+
+async function copyCommand() {
+  try {
+    await navigator.clipboard.writeText(CHANNEL_COMMAND)
+    copied.value = true
+    setTimeout(() => (copied.value = false), 1600)
+  }
+  catch {
+    flash(CHANNEL_COMMAND)
+  }
+}
+
 function selectSession(id: string) {
   menuOpen.value = false
   if (id === sessionId.value)
@@ -238,6 +262,7 @@ function close() {
   stopPicking()
   draft.value = null
   menuOpen.value = false
+  settingsOpen.value = false
   visible.value = false
 }
 
@@ -474,8 +499,10 @@ onMounted(() => {
   stopShortcuts = listenShortcuts(props.config.shortcuts ?? {}, {
     toggle,
     escape: () => {
-      if (menuOpen.value)
+      if (menuOpen.value || settingsOpen.value) {
         menuOpen.value = false
+        settingsOpen.value = false
+      }
       else if (draft.value)
         cancelDraft()
       else if (picking.value)
@@ -602,7 +629,7 @@ watch([visible, comments], () => nextTick(updatePins))
       >
         <Transition name="pt-rise">
           <section
-            v-if="comments.length && listOpen"
+            v-if="comments.length && listOpen && !menuOpen && !settingsOpen"
             class="pt-list-card"
           >
             <header class="pt-list-header">
@@ -708,6 +735,17 @@ watch([visible, comments], () => nextTick(updatePins))
             >
               No Claude Code session with the Pintell plugin is running.
             </p>
+          </section>
+        </Transition>
+
+        <Transition name="pt-rise">
+          <section
+            v-if="settingsOpen"
+            class="pt-menu"
+          >
+            <p class="pt-menu-title">
+              Settings
+            </p>
             <label class="pt-setting">
               <span>Delete comments when the session ends</span>
               <input
@@ -726,6 +764,30 @@ watch([visible, comments], () => nextTick(updatePins))
                 @change="setSetting('screenshots', ($event.target as HTMLInputElement).checked)"
               >
             </label>
+            <div class="pt-start">
+              <p class="pt-start-title">
+                <span
+                  class="pt-start-dot"
+                  :class="{ 'pt-start-dot-on': session?.channel }"
+                />
+                {{ session?.channel ? 'Claude starts right away' : 'Claude may ask before starting' }}
+              </p>
+              <p class="pt-start-text">
+                {{ session?.channel
+                  ? 'This session uses the Pintell channel, so your comments never need approval in the terminal.'
+                  : 'If this session bypasses permissions, Claude Code asks you to approve each message. Start Claude with the Pintell channel to skip that.' }}
+              </p>
+              <button
+                v-if="!session?.channel"
+                type="button"
+                class="pt-command"
+                title="Copy command"
+                @click="copyCommand"
+              >
+                <code class="pt-truncate">{{ CHANNEL_COMMAND }}</code>
+                <span class="pt-command-copy">{{ copied ? 'Copied' : 'Copy' }}</span>
+              </button>
+            </div>
             <p class="pt-shortcuts">
               <span><kbd
                 v-for="key in toggleKeys"
@@ -793,7 +855,7 @@ watch([visible, comments], () => nextTick(updatePins))
                     type="button"
                     class="pt-session"
                     :class="{ 'pt-session-on': menuOpen }"
-                    @click="menuOpen = !menuOpen"
+                    @click="toggleMenu"
                   >
                     Sending to {{ sessionName(session!) }}
                   </button>
@@ -839,6 +901,31 @@ watch([visible, comments], () => nextTick(updatePins))
               class="pt-hint"
             ><kbd>Esc</kbd> to pause</span>
           </Transition>
+          <button
+            type="button"
+            class="pt-close"
+            :class="{ 'pt-close-on': settingsOpen }"
+            title="Settings"
+            @click="toggleSettings"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="16"
+              height="16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.75"
+              stroke-linecap="round"
+            ><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle
+              cx="15"
+              cy="7"
+              r="2"
+            /><circle
+              cx="9"
+              cy="17"
+              r="2"
+            /></svg>
+          </button>
           <button
             type="button"
             class="pt-close"
@@ -1236,6 +1323,7 @@ textarea::placeholder {
 }
 
 .pt-close:hover,
+.pt-close-on,
 .pt-remove:hover {
   background: var(--subtle);
   color: var(--ink);
@@ -1487,6 +1575,70 @@ textarea::placeholder {
 
 .pt-switch:checked::after {
   translate: 12px 0;
+}
+
+.pt-start {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 8px 0;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+
+.pt-start-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+}
+
+.pt-start-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--faint);
+}
+
+.pt-start-dot-on {
+  background: var(--accent);
+}
+
+.pt-start-text {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.pt-command {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 12px;
+  border-radius: 12px;
+  background: var(--subtle);
+  text-align: left;
+  transition: background 200ms var(--ease);
+}
+
+.pt-command:hover {
+  background: #ededed;
+}
+
+.pt-command code {
+  flex: 1;
+  font: 12px/16px ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.pt-command-copy {
+  flex: none;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
 }
 
 .pt-shortcuts {

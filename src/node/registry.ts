@@ -126,5 +126,6 @@ export function toSessionInfo(record: SessionRecord, channelConnected: boolean):
     startedAt: record.startedAt,
     lastActive: record.lastActive,
     canWake: !!record.socket || channelConnected,
+    channel: !!record.channel && channelConnected,
   }
 }
