@@ -5,7 +5,7 @@ import process from 'node:process'
 import { DATA_DIR } from '../shared/constants'
 import { ensureBridge, notifyBridge } from './ensure-bridge'
 import { findClaudePid, listSessions, readSession, removeSession, startedWithChannel, writeSession } from './registry'
-import { deleteSessionData, listSessionFolders, readComments, readSettings } from './store'
+import { deleteSessionData, listSessionFolders, parkDrafts, readComments, readSettings } from './store'
 import { getToken } from './token'
 
 interface HookInput {
@@ -43,22 +43,27 @@ function ignoreDataDir(cwd: string) {
 
 async function sweepOrphans(cwd: string) {
   const settings = await readSettings(cwd)
-  if (!settings.deleteOnSessionEnd)
-    return
   const alive = new Set((await listSessions()).map(session => session.id))
   for (const folder of await listSessionFolders(cwd)) {
-    if (!alive.has(folder))
+    if (alive.has(folder))
+      continue
+    await parkDrafts(cwd, folder)
+    if (settings.deleteOnSessionEnd)
       await deleteSessionData(cwd, folder)
   }
+}
+
+function isHumanPrompt(text: string) {
+  return !/^(?:<|\[|Pintell:|Another Claude session)/i.test(text)
 }
 
 function titleFrom(input: HookInput, current: string | null) {
   if (input.session_title)
     return input.session_title
-  if (current)
+  if (current && isHumanPrompt(current))
     return current
   const prompt = input.prompt?.replace(/\s+/g, ' ').trim()
-  return prompt ? prompt.slice(0, 60) : null
+  return prompt && isHumanPrompt(prompt) ? prompt.slice(0, 60) : null
 }
 
 /**
@@ -118,6 +123,7 @@ export async function runHook(name: string, cliPath: string) {
     const projectDir = record?.cwd ?? cwd
     await removeSession(input.session_id)
     const settings = await readSettings(projectDir)
+    await parkDrafts(projectDir, input.session_id)
     if (settings.deleteOnSessionEnd)
       await deleteSessionData(projectDir, input.session_id)
     await notifyBridge(getToken())

@@ -130,8 +130,12 @@ const subtitle = computed(() => {
 let bridge: ReturnType<typeof connectBridge> | null = null
 let openRequest: string | null = null
 
+function clock(value: string) {
+  return new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+}
+
 function sessionName(item: SessionInfo) {
-  return item.title || folderName(item.cwd)
+  return item.title || `Session started at ${clock(item.startedAt)}`
 }
 
 function folderName(path: string) {
@@ -218,9 +222,16 @@ watch(sessionId, (id) => {
 
 function onBridgeMessage(message: BridgeToBrowser) {
   if (message.type === 'sessions') {
+    const previous = sessions.value.find(item => item.id === sessionId.value)
     sessions.value = message.sessions
-    if (!sessionId.value || !message.sessions.some(item => item.id === sessionId.value))
+    if (!sessionId.value || !message.sessions.some(item => item.id === sessionId.value)) {
       sessionId.value = pickDefaultSession(message.sessions)
+      const next = sessions.value.find(item => item.id === sessionId.value)
+      if (previous && next)
+        flash(`"${sessionName(previous)}" closed. Your unsent comments now go to "${sessionName(next)}".`)
+      else if (previous)
+        flash(`"${sessionName(previous)}" closed. Your unsent comments are kept until you open Claude Code again.`)
+    }
   }
   else if (message.type === 'comments' && message.sessionId === sessionId.value) {
     comments.value = message.comments
@@ -726,8 +737,14 @@ watch([visible, comments], () => nextTick(updatePins))
               :class="{ 'pt-menu-item-on': item.id === sessionId }"
               @click="selectSession(item.id)"
             >
-              <span class="pt-truncate">{{ sessionName(item) }}</span>
-              <span class="pt-faint pt-truncate">{{ folderName(item.cwd) }} · {{ ago(item.lastActive) }}</span>
+              <span class="pt-menu-item-title">
+                <span class="pt-truncate">{{ sessionName(item) }}</span>
+                <span
+                  v-if="item.channel"
+                  class="pt-badge"
+                >Starts right away</span>
+              </span>
+              <span class="pt-faint pt-truncate">{{ folderName(item.cwd) }} · started {{ clock(item.startedAt) }} · active {{ ago(item.lastActive) }} · {{ item.id.slice(0, 8) }}</span>
             </button>
             <p
               v-if="!sessions.length"
@@ -1512,6 +1529,23 @@ textarea::placeholder {
   border-radius: 16px;
   text-align: left;
   transition: background 200ms var(--ease);
+}
+
+.pt-menu-item-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pt-badge {
+  flex: none;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--tint);
+  color: var(--accent);
+  font-size: 12px;
+  line-height: 20px;
 }
 
 .pt-menu-item:hover {

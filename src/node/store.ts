@@ -11,6 +11,8 @@ export const defaultSettings: PintellSettings = {
   screenshots: true,
 }
 
+export const UNSENT = 'unsent'
+
 const SHOT_NAME = /^[\w-]+-(?:element|viewport)\.png$/
 
 function commentsFile(cwd: string, sessionId: string) {
@@ -125,6 +127,20 @@ export async function moveDrafts(fromCwd: string, from: string, toCwd: string, t
   await writeComments(toCwd, to, [...target, ...drafts])
 }
 
+/**
+ * Keeps a session's unsent comments in the project's unsent folder, so the next session picks them up.
+ */
+export async function parkDrafts(cwd: string, sessionId: string) {
+  await moveDrafts(cwd, sessionId, cwd, UNSENT)
+}
+
+/**
+ * Moves comments left unsent by a closed session into this session.
+ */
+export async function adoptDrafts(cwd: string, sessionId: string) {
+  await moveDrafts(cwd, UNSENT, cwd, sessionId)
+}
+
 export async function deleteSessionData(cwd: string, sessionId: string) {
   await rm(sessionDataDir(cwd, sessionId), { recursive: true, force: true })
 }
@@ -132,7 +148,7 @@ export async function deleteSessionData(cwd: string, sessionId: string) {
 export async function listSessionFolders(cwd: string) {
   try {
     const entries = await readdir(projectDataDir(cwd), { withFileTypes: true })
-    return entries.filter(entry => entry.isDirectory()).map(entry => entry.name)
+    return entries.filter(entry => entry.isDirectory() && entry.name !== UNSENT).map(entry => entry.name)
   }
   catch {
     return []

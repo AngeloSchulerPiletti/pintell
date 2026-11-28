@@ -190,3 +190,52 @@ test('keeps comments after the session ends when the switch is off', async () =>
   hook('session-end', { session_id: 's2', cwd: project, reason: 'other' })
   expect(existsSync(join(project, '.pintell', 's2', 'comments.json'))).toBe(true)
 }, 15_000)
+
+test('unsent comments survive switching sessions and closing the terminal', async () => {
+  const second = spawn('sleep', ['300'], { stdio: 'ignore' })
+  const third = spawn('sleep', ['300'], { stdio: 'ignore' })
+  const run = (name: string, input: object, pid: number) => {
+    const result = spawnSync('node', [CLI, 'hook', name], { input: JSON.stringify(input), env: { ...env, CLAUDE_PID: String(pid) }, encoding: 'utf8' })
+    expect(result.status).toBe(0)
+  }
+  try {
+    hook('session-start', { session_id: 'a1', cwd: project, source: 'startup' })
+    run('session-start', { session_id: 'b2', cwd: project, source: 'startup' }, second.pid!)
+    run('prompt', { session_id: 'b2', cwd: project, prompt: '<channel source="plugin:pintell:pintell">Pintell: 1 comment</channel>' }, second.pid!)
+    run('prompt', { session_id: 'b2', cwd: project, prompt: 'Fix the apartment board' }, second.pid!)
+
+    const tab = browser()
+    await tab.opened
+    tab.send({ type: 'hello', role: 'browser' })
+    const listed = await tab.next(message => message.type === 'sessions' && message.sessions.length >= 2)
+    expect(listed.sessions.find((item: any) => item.id === 'b2').title).toBe('Fix the apartment board')
+
+    tab.send({ type: 'subscribe', sessionId: 'a1' })
+    tab.send({ type: 'add', sessionId: 'a1', shots: { element: PNG }, comment: { url: 'x', path: '/', pageTitle: '', viewport: { width: 1, height: 1, dpr: 1 }, colorScheme: 'light', text: 'draft that moves', element: { selector: 'body', xpath: '/html[1]/body[1]', tag: 'body', text: '', html: '', components: [], source: null, rect: { x: 0, y: 0, width: 1, height: 1 }, offsetX: 0, offsetY: 0 } } })
+    const added = await tab.next(message => message.type === 'comments' && message.sessionId === 'a1' && message.comments.some((item: any) => item.text === 'draft that moves'))
+    expect(added.comments.some((item: any) => item.text === 'keep me')).toBe(true)
+    const shot = added.comments.find((item: any) => item.text === 'draft that moves').screenshots.element
+
+    tab.send({ type: 'move', from: 'a1', to: 'b2' })
+    tab.send({ type: 'subscribe', sessionId: 'b2' })
+    const moved = await tab.next(message => message.type === 'comments' && message.sessionId === 'b2' && message.comments.some((item: any) => item.text === 'draft that moves'))
+    expect(moved.comments.find((item: any) => item.text === 'draft that moves').status).toBe('draft')
+    expect(existsSync(join(project, '.pintell', 'b2', 'screenshots', shot))).toBe(true)
+
+    run('session-end', { session_id: 'b2', cwd: project, reason: 'prompt_input_exit' }, second.pid!)
+    expect(existsSync(join(project, '.pintell', 'b2', 'screenshots', shot))).toBe(false)
+    expect(existsSync(join(project, '.pintell', 'unsent', 'screenshots', shot))).toBe(true)
+
+    run('session-start', { session_id: 'c3', cwd: project, source: 'startup' }, third.pid!)
+    await tab.next(message => message.type === 'sessions' && message.sessions.some((item: any) => item.id === 'c3'))
+    tab.send({ type: 'subscribe', sessionId: 'c3' })
+    const adopted = await tab.next(message => message.type === 'comments' && message.sessionId === 'c3' && message.comments.length > 0)
+    expect(adopted.comments.map((item: any) => item.text)).toContain('draft that moves')
+    expect(existsSync(join(project, '.pintell', 'c3', 'screenshots', shot))).toBe(true)
+    tab.socket.close()
+  }
+  finally {
+    second.kill()
+    third.kill()
+  }
+}, 20_000)

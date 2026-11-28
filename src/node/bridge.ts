@@ -11,7 +11,7 @@ import { WebSocketServer } from 'ws'
 import { PROTOCOL, VERSION } from '../shared/constants'
 import { port, screenshotsDir, sessionsDir } from './paths'
 import { listSessions, toSessionInfo } from './registry'
-import { addComment, deleteComment, isScreenshotName, moveDrafts, readComments, readSettings, updateComments, writeSettings } from './store'
+import { addComment, adoptDrafts, deleteComment, isScreenshotName, moveDrafts, readComments, readSettings, updateComments, writeSettings } from './store'
 import { getToken } from './token'
 import { wakeText, wakeViaSocket } from './wake'
 
@@ -20,6 +20,7 @@ type SessionMessage =
   | { type: 'rpc', id: number, method: string, params?: Record<string, unknown> }
 
 interface Client {
+  queue: Promise<void>
   socket: WebSocket
   role: 'browser' | 'session' | null
   subscribed: string | null
@@ -192,8 +193,11 @@ export async function startBridge() {
     if (message.type === 'move') {
       const from = record(message.from)
       const to = record(message.to)
-      if (from && to)
+      if (from && to) {
         await moveDrafts(from.cwd, from.id, to.cwd, to.id)
+        await pushComments(from.id)
+        await pushComments(to.id)
+      }
       return
     }
     const session = record(message.sessionId)
@@ -204,6 +208,7 @@ export async function startBridge() {
     switch (message.type) {
       case 'subscribe':
         client.subscribed = session.id
+        await adoptDrafts(session.cwd, session.id)
         break
       case 'add':
         await addComment(session.cwd, session.id, message.comment, message.shots)
@@ -299,10 +304,13 @@ export async function startBridge() {
   })
 
   wss.on('connection', (socket: WebSocket) => {
-    const client: Client = { socket, role: null, subscribed: null, pid: null }
+    const client: Client = { queue: Promise.resolve(), socket, role: null, subscribed: null, pid: null }
     clients.add(client)
     lastBusy = Date.now()
-    socket.on('message', async (raw) => {
+    socket.on('message', (raw) => {
+      client.queue = client.queue.then(() => handleMessage(raw)).catch(() => {})
+    })
+    const handleMessage = async (raw: unknown) => {
       let message: BrowserMessage | SessionMessage
       try {
         message = JSON.parse(String(raw))
@@ -331,7 +339,7 @@ export async function startBridge() {
       catch (error) {
         send(client, { type: 'error', message: (error as Error).message })
       }
-    })
+    }
     socket.on('close', async () => {
       clients.delete(client)
       lastBusy = Date.now()
