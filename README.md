@@ -98,20 +98,25 @@ Pintell only runs in development. The Vite plugin and the Nuxt module do nothing
 
 ## Use it
 
-Press **⌘ + C, then F** (Ctrl on Windows and Linux) in your app. Pintell opens at the bottom of the screen, already picking:
+Press **⌘ + C, then F** (Ctrl on Windows and Linux) in your app. Pintell opens at the bottom of the screen, already selecting:
 
 1. **Select an element.** Hover anything and click it.
 2. **Tell Claude what to change** and press **⌘↵**. A pin sticks where you clicked, and Pintell is ready for the next element right away.
-3. **Send to Claude.** Claude starts working in your terminal, and its replies appear next to each comment.
+3. **Send to Claude.** Claude starts working in your terminal, the list folds into a small pill, and Claude's replies appear next to each comment.
 
 | | |
 |---|---|
-| **⌘ C F** (Ctrl C F) | Open Pintell and start selecting, or close it |
+| **⌘ C F** (Ctrl C F) | Open Pintell and start selecting. Press again to close |
 | **⌥ + click** (Alt + click) | Comment on any element, even when Pintell is closed |
-| **Esc** | Pause selecting, then close |
+| **Esc** | Step back: close the comment form, pause selecting, then close Pintell |
+| **⌘↵** (Ctrl+↵) | Add the comment you are writing |
 | Ask Claude "open pintell" | Claude opens it in your browser, with its own session selected |
 
-The session your comments go to is shown under the title ("Sending to …"). Click it to pick another session or change the settings. Pintell pre-selects the session that opened it, or the one you used last for this project, or the most recently active one in the same folder.
+- **Need the page for a moment?** Press **Pause** (or Esc) to stop selecting, open a modal or scroll, then press **+ Add** in the comments list to pick up again.
+- **Reloading is safe.** Comments you added come back, and so does a comment you were still writing.
+- **The newest comment is on top.** Numbers match the pins on the page.
+- **The session your comments go to** is shown under the title. Click it to pick another Claude Code session. Pintell pre-selects the session that opened it, or the one you used last for this project, or the most recently active one in the same folder.
+- **Drag the panel** by its grip. It remembers where you left it.
 
 ## What Claude gets for each comment
 
