@@ -2,7 +2,7 @@
 
 ![Pintell](docs/readme/cover.png)
 
-Comment on your running app in the browser. Claude reads it in your terminal and makes the change.
+Comment on your running app in the browser. Pick the terminal, and Claude reads it there and makes the change.
 
 ## Get started
 
