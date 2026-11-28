@@ -29,12 +29,12 @@ so I can comment on my app in the browser and send it to you.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/readme/how/select.png" alt="Press ⌘ C F and click anything"><br><b>1.</b> Press ⌘ C F and click anything</td>
-    <td width="50%"><img src="docs/readme/how/write.png" alt="Say what should change"><br><b>2.</b> Say what should change</td>
+    <td width="50%"><img src="docs/readme/use/select.png" alt="Press ⌘ C F and click anything"><br><b>1.</b> Press ⌘ C F and click anything</td>
+    <td width="50%"><img src="docs/readme/use/write.png" alt="Say what should change"><br><b>2.</b> Say what should change</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/readme/how/send.png" alt="Send it to Claude"><br><b>3.</b> Add a few, then send them to Claude</td>
-    <td width="50%"><img src="docs/readme/how/reply.png" alt="Claude changes the code and replies"><br><b>4.</b> Claude changes the code and replies</td>
+    <td width="50%"><img src="docs/readme/use/send.png" alt="Send it to Claude"><br><b>3.</b> Add a few, then send them to Claude</td>
+    <td width="50%"><img src="docs/readme/use/reply.png" alt="Claude changes the code and replies"><br><b>4.</b> Claude changes the code and replies</td>
   </tr>
 </table>
 
