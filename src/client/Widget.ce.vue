@@ -704,33 +704,28 @@ watch([visible, comments], () => nextTick(updatePins))
     </Transition>
 
     <Transition name="pt-rise">
-      <button
-        v-if="visible && comments.length && !listOpen && !draft"
-        type="button"
-        class="pt-reopen"
-        title="Show comments"
-        @click="listOpen = true"
-      >
-        <img
-          :src="pinImage"
-          alt=""
-          draggable="false"
-        >
-        <span>{{ comments.length }} {{ comments.length === 1 ? 'comment' : 'comments' }}</span>
-        <span
-          v-if="repliesCount"
-          class="pt-reopen-replies"
-        >{{ repliesCount }} {{ repliesCount === 1 ? 'reply' : 'replies' }}</span>
-      </button>
-    </Transition>
-
-    <Transition name="pt-rise">
       <div
         v-if="visible"
         ref="stackEl"
         class="pt-stack"
         :class="{ 'pt-stack-hidden': stackHidden }"
       >
+        <Transition name="pt-rise">
+          <button
+            v-if="comments.length && !listOpen && !menuOpen && !settingsOpen"
+            type="button"
+            class="pt-reopen"
+            title="Show comments"
+            @click="listOpen = true"
+          >
+            <span>{{ comments.length }} {{ comments.length === 1 ? 'comment' : 'comments' }}</span>
+            <span
+              v-if="repliesCount"
+              class="pt-reopen-replies"
+            >{{ repliesCount }} {{ repliesCount === 1 ? 'reply' : 'replies' }}</span>
+          </button>
+        </Transition>
+
         <Transition name="pt-rise">
           <section
             v-if="comments.length && listOpen && !menuOpen && !settingsOpen"
@@ -1460,15 +1455,13 @@ textarea::placeholder {
 }
 
 .pt-reopen {
-  position: fixed;
-  top: 16px;
-  right: 16px;
+  align-self: flex-end;
   pointer-events: auto;
   display: flex;
   align-items: center;
   gap: 8px;
   height: 40px;
-  padding: 0 16px 0 8px;
+  padding: 0 16px;
   border: 1px solid var(--line);
   border-radius: 999px;
   background: var(--paper);
@@ -1485,11 +1478,6 @@ textarea::placeholder {
 
 .pt-reopen:active {
   scale: 0.97;
-}
-
-.pt-reopen img {
-  width: 12px;
-  height: 28px;
 }
 
 .pt-reopen-replies {
