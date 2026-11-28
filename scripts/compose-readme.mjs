@@ -52,14 +52,14 @@ async function crop(file, box) {
 
 const css = `
 * { margin: 0; box-sizing: border-box; }
-body { width: 1600px; height: 1000px; overflow: hidden; background: ${RED}; font-family: -apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif; }
-.window { position: absolute; left: 50%; overflow: hidden; border-radius: 18px; background: #0b0b0c; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 50px 100px -30px rgba(70, 6, 2, 0.6); transform: translateX(-50%); }
+body { width: 1600px; height: 1000px; overflow: hidden; background: #ffffff; font-family: -apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif; }
+.window { position: absolute; left: 50%; overflow: hidden; border-radius: 18px; background: #0b0b0c; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 50px 100px -30px rgba(26, 26, 26, 0.35); transform: translateX(-50%); }
 .bar { position: relative; display: flex; align-items: center; height: 44px; padding: 0 18px; background: #232325; }
 .lights { display: flex; gap: 8px; }
 .lights span { width: 12px; height: 12px; border-radius: 99px; }
 .url { position: absolute; left: 50%; transform: translateX(-50%); display: flex; align-items: center; justify-content: center; width: 260px; height: 28px; border-radius: 8px; background: #161618; color: #b4b4b9; font-size: 13px; }
 .window img { display: block; width: 100%; }
-.float { position: absolute; left: 50%; border-radius: calc(24px * var(--k)); box-shadow: 0 40px 90px -25px rgba(70, 6, 2, 0.55), 0 0 0 1px rgba(0, 0, 0, 0.04); transform: translateX(-50%); }
+.float { position: absolute; left: 50%; border-radius: calc(24px * var(--k)); box-shadow: 0 40px 90px -25px rgba(26, 26, 26, 0.3), 0 0 0 1px #efebe4; transform: translateX(-50%); }
 `
 
 const bar = '<div class="bar"><div class="lights"><span style="background:#ff5f57"></span><span style="background:#febc2e"></span><span style="background:#28c840"></span></div><div class="url">localhost:3000</div></div>'
@@ -84,10 +84,10 @@ async function step(name, file, { focus, extra, pad, ratio, windowWidth, top, do
 }
 
 const steps = [
-  await step('steps/select.png', '1-select.png', { focus: rects['1-select'].focus, pad: 56, ratio: 1.9, windowWidth: 1060, top: 72, dock: rects['1-select'].dock }),
-  await step('steps/write.png', '2-write.png', { focus: rects['2-write'].focus, extra: rects['2-write'].target, pad: 40, ratio: 1.6, windowWidth: 960, top: 56, dock: rects['2-write'].dock, minTop: 98 }),
-  await step('steps/send.png', '3-ready.png', { focus: rects['3-ready'].focus, pad: 40, ratio: 1.45, windowWidth: 1080, top: 72 }),
-  await step('steps/reply.png', '4-done.png', { focus: rects['4-done'].focus, pad: 40, ratio: 1.25, windowWidth: 1000, top: 48 }),
+  await step('how/select.png', '1-select.png', { focus: rects['1-select'].focus, pad: 56, ratio: 1.9, windowWidth: 1060, top: 72, dock: rects['1-select'].dock }),
+  await step('how/write.png', '2-write.png', { focus: rects['2-write'].focus, extra: rects['2-write'].target, pad: 40, ratio: 1.6, windowWidth: 960, top: 56, dock: rects['2-write'].dock, minTop: 98 }),
+  await step('how/send.png', '3-ready.png', { focus: rects['3-ready'].focus, pad: 40, ratio: 1.45, windowWidth: 1080, top: 72 }),
+  await step('how/reply.png', '4-done.png', { focus: rects['4-done'].focus, pad: 40, ratio: 1.25, windowWidth: 1000, top: 48 }),
 ]
 
 const coverBar = readFileSync(join(raw, 'cover-bar.png'))
