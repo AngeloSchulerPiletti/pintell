@@ -285,6 +285,10 @@ function onBridgeMessage(message: BridgeToBrowser) {
     if (!pending.value.length)
       working.value = false
     nextTick(updatePins)
+    if (!draftRestored) {
+      draftRestored = true
+      restoreDraft()
+    }
   }
   else if (message.type === 'open') {
     openRequest = message.sessionId
@@ -415,6 +419,37 @@ function startDraft(target: Element, clientX: number, clientY: number) {
   }
   draftText.value = ''
   nextTick(() => draftInput.value?.focus())
+}
+
+const DRAFT_KEY = 'pintell:draft'
+let draftRestored = false
+
+watch([draft, draftText], ([current, text]) => {
+  if (current)
+    sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ path: location.pathname, element: current.element, text }))
+  else
+    sessionStorage.removeItem(DRAFT_KEY)
+})
+
+function restoreDraft(attempt = 0) {
+  let saved: { path: string, element: PintellElement, text: string } | null = null
+  try {
+    saved = JSON.parse(sessionStorage.getItem(DRAFT_KEY) ?? 'null')
+  }
+  catch {}
+  if (!saved || saved.path !== location.pathname || draft.value)
+    return
+  const target = findElement(saved.element)
+  if (!target) {
+    if (attempt < 10)
+      setTimeout(() => restoreDraft(attempt + 1), 300)
+    return
+  }
+  target.scrollIntoView({ block: 'center' })
+  const rect = target.getBoundingClientRect()
+  stopPicking()
+  startDraft(target, rect.left + rect.width * saved.element.offsetX, rect.top + rect.height * saved.element.offsetY)
+  draftText.value = saved.text
 }
 
 function cancelDraft() {
@@ -824,13 +859,32 @@ onBeforeUnmount(() => slotObserver?.disconnect())
           >
             <header class="pt-list-header">
               <span>Comments <span class="pt-faint">{{ comments.length }}</span></span>
-              <button
-                type="button"
-                class="pt-link"
-                @click="listOpen = false"
-              >
-                Hide
-              </button>
+              <span class="pt-list-actions">
+                <button
+                  type="button"
+                  class="pt-add"
+                  :disabled="picking || !session"
+                  @click="startPicking"
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    width="14"
+                    height="14"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                  ><path d="M12 5v14M5 12h14" /></svg>
+                  {{ picking ? 'Selecting' : 'Add' }}
+                </button>
+                <button
+                  type="button"
+                  class="pt-link"
+                  @click="listOpen = false"
+                >
+                  Hide
+                </button>
+              </span>
             </header>
             <TransitionGroup
               tag="ol"
@@ -1775,6 +1829,37 @@ textarea::placeholder {
   justify-content: space-between;
   padding: 16px 24px 8px;
   font-weight: 700;
+}
+
+.pt-list-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.pt-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  margin-right: -8px;
+  padding: 0 12px 0 8px;
+  border-radius: 999px;
+  background: var(--subtle);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+  transition: background 200ms var(--ease);
+}
+
+.pt-add:hover:not(:disabled) {
+  background: #ededed;
+}
+
+.pt-add:disabled {
+  opacity: 1;
+  background: var(--tint);
+  color: var(--accent);
 }
 
 .pt-link {
