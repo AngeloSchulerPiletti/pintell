@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, relative, resolve, sep } from 'node:path'
 import process from 'node:process'
 import { DATA_DIR } from '../shared/constants'
 import { ensureBridge, notifyBridge } from './ensure-bridge'
@@ -27,16 +27,19 @@ async function readInput(): Promise<HookInput> {
 
 function ignoreDataDir(cwd: string) {
   try {
-    const gitDir = execFileSync('git', ['rev-parse', '--git-dir'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+    const git = (args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
     try {
-      execFileSync('git', ['check-ignore', '-q', `${DATA_DIR}/probe`], { cwd, stdio: 'ignore' })
+      git(['check-ignore', '-q', `${DATA_DIR}/probe`])
       return
     }
     catch {}
-    const exclude = join(cwd, gitDir, 'info', 'exclude')
-    mkdirSync(join(cwd, gitDir, 'info'), { recursive: true })
+    const exclude = resolve(cwd, git(['rev-parse', '--git-path', 'info/exclude']))
+    const root = git(['rev-parse', '--show-toplevel'])
+    const entry = `/${relative(root, resolve(cwd, DATA_DIR)).split(sep).join('/')}/`
+    mkdirSync(dirname(exclude), { recursive: true })
     const current = existsSync(exclude) ? readFileSync(exclude, 'utf8') : ''
-    appendFileSync(exclude, `${current && !current.endsWith('\n') ? '\n' : ''}${DATA_DIR}/\n`)
+    if (!current.split('\n').includes(entry))
+      appendFileSync(exclude, `${current && !current.endsWith('\n') ? '\n' : ''}${entry}\n`)
   }
   catch {}
 }
@@ -121,11 +124,11 @@ export async function runHook(name: string, cliPath: string) {
   if (name === 'session-end') {
     const record = await readSession(input.session_id)
     const projectDir = record?.cwd ?? cwd
-    await removeSession(input.session_id)
     const settings = await readSettings(projectDir)
     await parkDrafts(projectDir, input.session_id)
     if (settings.deleteOnSessionEnd)
       await deleteSessionData(projectDir, input.session_id)
+    await removeSession(input.session_id)
     await notifyBridge(getToken())
   }
 }

@@ -8,9 +8,9 @@ import net from 'node:net'
 export function wakeText(comments: PintellComment[]) {
   const count = Math.max(comments.length, 1)
   const lines = comments.slice(0, 12).map((comment, index) => {
-    const where = comment.element.source ?? comment.element.components[0] ?? comment.element.tag
-    const text = comment.text.replace(/\s+/g, ' ').slice(0, 200)
-    return `${index + 1}. "${text}" on ${where} (${comment.path})`
+    const line = (value: string, max: number) => value.replace(/\s+/g, ' ').trim().slice(0, max)
+    const where = line(comment.element.source ?? comment.element.components[0] ?? comment.element.tag, 200)
+    return `${index + 1}. "${line(comment.text, 200)}" on ${where} (${line(comment.path, 200)})`
   })
   return [
     `Pintell: the user pinned ${count === 1 ? '1 comment' : `${count} comments`} on their running app in the browser and wants you to work on them now.`,

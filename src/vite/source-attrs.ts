@@ -5,8 +5,14 @@ import { SOURCE_ATTR } from '../shared/constants'
 
 const SKIP_TAGS = new Set(['template', 'slot', 'script', 'style', 'html', 'head', 'body'])
 
-function attr(file: string, line: number, column: number) {
-  return ` ${SOURCE_ATTR}="${file}:${line}:${column}"`
+function vueAttr(file: string, line: number, column: number) {
+  const value = `${file}:${line}:${column}`.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
+  return ` ${SOURCE_ATTR}="${value}"`
+}
+
+function jsxAttr(file: string, line: number, column: number) {
+  const value = `${file}:${line}:${column}`
+  return /["\\{}<>]/.test(value) ? ` ${SOURCE_ATTR}={${JSON.stringify(value)}}` : ` ${SOURCE_ATTR}="${value}"`
 }
 
 /**
@@ -31,7 +37,7 @@ export async function addVueSourceAttrs(code: string, id: string, root: string) 
     if (node.type === 1 && node.tagType === 0 && !SKIP_TAGS.has(node.tag)) {
       const already = node.props?.some((prop: any) => prop.name === SOURCE_ATTR)
       if (!already) {
-        output.appendLeft(node.loc.start.offset + 1 + node.tag.length, attr(file, node.loc.start.line, node.loc.start.column))
+        output.appendLeft(node.loc.start.offset + 1 + node.tag.length, vueAttr(file, node.loc.start.line, node.loc.start.column))
         changed = true
       }
     }
@@ -66,7 +72,7 @@ export function addJsxSourceAttrs(code: string, id: string, root: string) {
     if (node.type === 'JSXOpeningElement' && node.name?.type === 'JSXIdentifier' && /^[a-z]/.test(node.name.name) && !SKIP_TAGS.has(node.name.name)) {
       const already = node.attributes?.some((item: any) => item.name?.name === SOURCE_ATTR)
       if (!already) {
-        output.appendLeft(node.name.end, attr(file, node.loc.start.line, node.loc.start.column + 1))
+        output.appendLeft(node.name.end, jsxAttr(file, node.loc.start.line, node.loc.start.column + 1))
         changed = true
       }
     }

@@ -1,15 +1,16 @@
 import type { Plugin } from 'vite'
 import type { ShortcutOptions } from '../shared/types'
 import { fileURLToPath } from 'node:url'
+import process from 'node:process'
 import { ensureBridge } from '../node/ensure-bridge'
 import { port } from '../node/paths'
 import { getToken } from '../node/token'
 import { addJsxSourceAttrs, addVueSourceAttrs } from './source-attrs'
 
 export interface PintellOptions {
-  /** Accent color of the widget. Defaults to caramel brown #C98A55. */
+  /** Accent color of the widget. Defaults to red #E5372F. */
   accent?: string
-  /** Background color of the widget. Defaults to navy green #0E2A26. */
+  /** Background color of the widget. Defaults to white #FFFFFF. */
   background?: string
   /** Turn individual shortcuts off. All are on by default. */
   shortcuts?: ShortcutOptions
@@ -33,7 +34,7 @@ export default function pintell(options: PintellOptions = {}): Plugin {
 
   return {
     name: 'pintell',
-    apply: 'serve',
+    apply: (_config, env) => env.command === 'serve' && env.mode !== 'test' && !process.env.VITEST,
     enforce: 'pre',
     configResolved(config) {
       root = options.root ?? config.root

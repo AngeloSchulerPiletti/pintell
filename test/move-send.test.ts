@@ -51,3 +51,47 @@ test('a draft moved to another session survives adding another comment and sendi
   expect(existsSync(join(project, '.pintell', 'sa', 'screenshots', `${file[0].id}-element.png`))).toBe(true)
   ws.close()
 }, 20_000)
+
+test('many tabs adding comments at once lose nothing', async () => {
+  const token = readFileSync(join(home, 'token'), 'utf8').trim()
+  const open = () => new Promise<WebSocket>((resolve) => {
+    const socket = new WebSocket(`ws://127.0.0.1:${PORT}/ws?token=${token}`, { headers: { origin: 'http://localhost:3000' } } as any)
+    socket.onopen = () => resolve(socket)
+  })
+  const tabs = await Promise.all([open(), open(), open()])
+  const errors: string[] = []
+  for (const tab of tabs) {
+    tab.onmessage = (event) => {
+      const message = JSON.parse(String(event.data))
+      if (message.type === 'error')
+        errors.push(message.message)
+    }
+    tab.send(JSON.stringify({ type: 'hello', role: 'browser' }))
+  }
+  await new Promise(r => setTimeout(r, 200))
+  for (let index = 0; index < 30; index++)
+    tabs[index % 3].send(JSON.stringify({ type: 'add', sessionId: 'sa', comment: comment(`burst ${index}`), shots: { element: PNG } }))
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const stored = JSON.parse(readFileSync(join(project, '.pintell', 'sa', 'comments.json'), 'utf8'))
+    if (stored.filter((item: any) => item.text.startsWith('burst')).length === 30)
+      break
+    await new Promise(r => setTimeout(r, 50))
+  }
+  const stored = JSON.parse(readFileSync(join(project, '.pintell', 'sa', 'comments.json'), 'utf8'))
+  expect(stored.filter((item: any) => item.text.startsWith('burst'))).toHaveLength(30)
+  expect(errors).toEqual([])
+  tabs.forEach(tab => tab.close())
+}, 20_000)
+
+test('starting Claude in a subfolder ignores .pintell without creating stray folders', () => {
+  const repo = mkdtempSync(join(tmpdir(), 'pintell-sub-'))
+  spawnSync('git', ['init', '-q'], { cwd: repo })
+  const sub = join(repo, 'packages', 'web')
+  spawnSync('mkdir', ['-p', sub])
+  hook('session-start', { session_id: 'sub-1', cwd: sub }, a.pid!)
+  const exclude = readFileSync(join(repo, '.git', 'info', 'exclude'), 'utf8')
+  expect(exclude).toContain('/packages/web/.pintell/')
+  expect(existsSync(join(sub, 'private'))).toBe(false)
+  expect(existsSync(join(sub, 'var'))).toBe(false)
+  rmSync(repo, { recursive: true, force: true })
+})

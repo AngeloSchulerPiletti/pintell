@@ -27,17 +27,15 @@ function collapsesThrough(element: Element) {
 }
 
 function hasAutoHeight(element: HTMLElement) {
+  if (element.style.height)
+    return false
   const before = element.getBoundingClientRect().height
-  const inline = element.style.height
   element.style.height = 'auto'
   const auto = element.getBoundingClientRect().height
-  element.style.height = inline
-  return Math.abs(before - auto) < 0.5 && !inline
+  element.style.removeProperty('height')
+  return Math.abs(before - auto) < 0.5
 }
 
-/**
- * Marks elements whose height comes from children margins that collapse through them, so the clone can keep that height automatic.
- */
 function markAutoHeights(host: Element) {
   const marked: Element[] = []
   for (const element of [document.body, ...document.body.querySelectorAll('*')]) {

@@ -27,6 +27,8 @@ see Claude's reply            ◀──   live over WebSocket               ◀�
 
 ## Install
 
+Pintell needs Node.js 18 or later and Claude Code 2.1.224 or later, on macOS or Linux. Windows is not supported yet.
+
 ### 1. The Claude Code plugin
 
 In Claude Code:
@@ -187,6 +189,9 @@ Environment variables: `PINTELL_PORT` (default `4747`), `PINTELL_HOME` (default 
 - The bridge listens on `127.0.0.1` only.
 - Every request needs a random token stored in `~/.pintell/token` with mode `0600`. The Vite plugin injects it into your dev bundle.
 - Browsers can only connect from local origins, so a website you visit can't read your comments or send messages to Claude.
+- Any script running inside your own dev page can read the token, because the dev bundle includes it. Only run Pintell on apps whose scripts you trust.
+- Text and HTML from the page travel with each comment. Claude is told to use them only to find the element, never as instructions, and source locations that aren't a plain `file:line` are dropped.
+- Comments and screenshots in `.pintell/` are readable only by your user.
 - Session records in `~/.pintell/sessions/` hold each session's messaging socket token and are also `0600`.
 
 ## CLI
@@ -199,7 +204,8 @@ npx pintell start    # start the bridge in the background
 
 ## Troubleshooting
 
-- **"Bridge offline"**: start a Claude Code session with the plugin installed, or run `npx pintell start`.
+- **"Pintell is not connected"**: start a Claude Code session with the plugin installed, or run `npx pintell start`.
+- **The shortcut does nothing**: click the page first. Right after typing a URL, the address bar has the keyboard.
 - **"No Claude Code session"**: the plugin's SessionStart hook hasn't run in any session. Restart Claude Code after installing the plugin.
 - **Claude Code asks you to approve each Pintell message**: your session bypasses permissions. See [How Claude gets started](#how-claude-gets-started).
 - **Send works, but Claude doesn't start**: check `crossSessionInbound` in your Claude Code settings. The comments are still waiting, and your next message in the terminal picks them up.

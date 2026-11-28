@@ -37,8 +37,7 @@ export function Pintell({ force, ...config }: PintellProps) {
       return
     }
     let unmount: (() => void) | undefined
-    // @ts-ignore resolved at build time
-    import('./client.js').then(({ mount }) => {
+    import('pintell').then(({ mount }) => {
       unmount = mount({ ...config, token })
     })
     return () => unmount?.()

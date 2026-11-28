@@ -8,7 +8,7 @@ const TAG = 'pintell-widget'
 let current: HTMLElement | null = null
 
 /**
- * Adds the Pintell widget to the page. It stays hidden until you press ⌘⇧. (Ctrl+Shift+.), use ⌥+click, press C twice, or Claude opens it.
+ * Adds the Pintell widget to the page. It stays hidden until you press ⌘ C then F (Ctrl on Windows and Linux), ⌥ + click an element, or Claude opens it.
  */
 export function mount(config: ClientConfig) {
   if (typeof window === 'undefined' || !config?.token)

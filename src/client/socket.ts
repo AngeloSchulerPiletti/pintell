@@ -4,7 +4,7 @@ import { DEFAULT_PORT } from '../shared/constants'
 /**
  * Keeps a WebSocket open to the local bridge and reconnects when it drops.
  */
-export function connectBridge(options: { port?: number, token: string, root?: string, onMessage: (message: BridgeToBrowser) => void, onStatus: (connected: boolean) => void }) {
+export function connectBridge(options: { port?: number, token: string, root?: string, onMessage: (message: BridgeToBrowser) => void, onStatus: (connected: boolean) => void, onOpen?: () => BrowserMessage | null }) {
   let socket: WebSocket | null = null
   let closed = false
   let delay = 500
@@ -19,6 +19,9 @@ export function connectBridge(options: { port?: number, token: string, root?: st
       delay = 500
       options.onStatus(true)
       socket!.send(JSON.stringify({ type: 'hello', role: 'browser', root: options.root }))
+      const resume = options.onOpen?.()
+      if (resume)
+        socket!.send(JSON.stringify(resume))
       while (queue.length)
         socket!.send(JSON.stringify(queue.shift()))
     }

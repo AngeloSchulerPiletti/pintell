@@ -5,6 +5,7 @@ import type { SessionRecord } from './registry'
 import { timingSafeEqual } from 'node:crypto'
 import { createReadStream, existsSync, mkdirSync, watch } from 'node:fs'
 import { createServer } from 'node:http'
+import { pipeline } from 'node:stream'
 import { join } from 'node:path'
 import process from 'node:process'
 import { WebSocketServer } from 'ws'
@@ -285,7 +286,12 @@ export async function startBridge() {
       }
       response.setHeader('content-type', 'image/png')
       response.setHeader('cache-control', 'private, max-age=31536000, immutable')
-      createReadStream(file).pipe(response)
+      pipeline(createReadStream(file), response, (error) => {
+        if (error && !response.headersSent) {
+          response.statusCode = 404
+          response.end()
+        }
+      })
       return
     }
     response.statusCode = 404

@@ -40,9 +40,9 @@ export function findClaudePid(): number {
   let pid = process.ppid
   for (let depth = 0; depth < 12 && pid > 1; depth++) {
     try {
-      const line = execFileSync('ps', ['-o', 'ppid=,comm=', '-p', String(pid)], { encoding: 'utf8' }).trim()
-      const [parent, ...command] = line.split(/\s+/)
-      if (/(?:^|\/)claude$/.test(command.join(' ')))
+      const line = execFileSync('ps', ['-o', 'ppid=,args=', '-p', String(pid)], { encoding: 'utf8' }).trim()
+      const [parent, ...args] = line.split(/\s+/)
+      if (args.slice(0, 2).some(part => /(?:^|[/\\])claude(?:\.exe|\.js|\.mjs)?$|claude-code[/\\]cli\.m?js$/.test(part)))
         return pid
       pid = Number(parent)
     }

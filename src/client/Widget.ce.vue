@@ -158,7 +158,7 @@ const title = computed(() => {
     case 'waiting':
       return 'Waiting for Claude'
     default:
-      return comments.value.length ? 'Selection paused' : 'Select an element to talk to Claude'
+      return 'Selection paused'
   }
 })
 
@@ -222,7 +222,8 @@ function pickDefaultSession(list: SessionInfo[]) {
   if (remembered && list.some(item => item.id === remembered))
     return remembered
   const root = props.config.root
-  const matching = root ? list.filter(item => root.startsWith(item.cwd) || item.cwd.startsWith(root)) : []
+  const inside = (path: string, folder: string) => path === folder || path.startsWith(`${folder.replace(/\/+$/, '')}/`)
+  const matching = root ? list.filter(item => inside(root, item.cwd) || inside(item.cwd, root)) : []
   const pool = matching.length ? matching : list
   return [...pool].sort((a, b) => b.lastActive.localeCompare(a.lastActive))[0]?.id ?? null
 }
@@ -322,6 +323,8 @@ function close() {
 }
 
 function toggle() {
+  if (draft.value)
+    return
   if (!visible.value)
     open()
   else if (!picking.value && !draft.value)
@@ -476,12 +479,18 @@ function locate(comment: PintellComment) {
   findElement(comment.element)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
 }
 
-function updatePins() {
+let pinFrame = 0
+let pinKey = ''
+
+function measurePins() {
+  pinFrame = 0
   if (!visible.value) {
-    pins.value = []
+    if (pins.value.length)
+      pins.value = []
+    pinKey = ''
     return
   }
-  pins.value = comments.value.filter(comment => comment.path === location.pathname).flatMap((comment) => {
+  const next = comments.value.filter(comment => comment.path === location.pathname).flatMap((comment) => {
     const element = findElement(comment.element)
     if (!element)
       return []
@@ -491,10 +500,20 @@ function updatePins() {
     return [{
       comment,
       number: numbered.value.get(comment.id) ?? 0,
-      x: rect.left + rect.width * comment.element.offsetX,
-      y: rect.top + rect.height * comment.element.offsetY,
+      x: Math.round(rect.left + rect.width * comment.element.offsetX),
+      y: Math.round(rect.top + rect.height * comment.element.offsetY),
     }]
   })
+  const key = next.map(pin => `${pin.comment.id}:${pin.comment.status}:${pin.number}:${pin.x}:${pin.y}`).join('|')
+  if (key !== pinKey) {
+    pinKey = key
+    pins.value = next
+  }
+}
+
+function updatePins() {
+  if (!pinFrame)
+    pinFrame = requestAnimationFrame(measurePins)
 }
 
 function onPinClick(pin: Pin) {
@@ -594,7 +613,14 @@ let pinTimer: ReturnType<typeof setInterval> | undefined
 onMounted(() => {
   const rootNode = rootEl.value?.getRootNode()
   host.value = rootNode instanceof ShadowRoot ? rootNode.host as HTMLElement : null
-  bridge = connectBridge({ port: props.config.port, token: props.config.token, root: props.config.root, onMessage: onBridgeMessage, onStatus: value => (connected.value = value) })
+  bridge = connectBridge({
+    port: props.config.port,
+    token: props.config.token,
+    root: props.config.root,
+    onMessage: onBridgeMessage,
+    onStatus: value => (connected.value = value),
+    onOpen: () => sessionId.value ? { type: 'subscribe', sessionId: sessionId.value } : null,
+  })
   stopShortcuts = listenShortcuts(props.config.shortcuts ?? {}, {
     toggle,
     escape: () => {
@@ -622,6 +648,7 @@ onBeforeUnmount(() => {
   stopShortcuts?.()
   bridge?.close()
   clearInterval(pinTimer)
+  cancelAnimationFrame(pinFrame)
   window.removeEventListener('click', onAltClick, true)
   window.removeEventListener('scroll', updatePins, { capture: true })
   window.removeEventListener('resize', updatePins)
@@ -698,11 +725,17 @@ onBeforeUnmount(() => slotObserver?.disconnect())
       >
         <div class="pt-draft-target">
           <span class="pt-dot" />
-          <span class="pt-truncate">{{ elementLabel(draft.element) }}</span>
-          <span
-            v-if="draft.element.source"
-            class="pt-faint pt-mono pt-truncate"
-          >{{ draft.element.source }}</span>
+          <span class="pt-draft-where">
+            <span
+              class="pt-draft-name pt-truncate"
+              :title="elementLabel(draft.element)"
+            >{{ elementLabel(draft.element) }}</span>
+            <span
+              v-if="draft.element.source"
+              class="pt-draft-path"
+              :title="draft.element.source"
+            >{{ draft.element.source }}</span>
+          </span>
         </div>
         <textarea
           ref="draftInput"
@@ -1340,11 +1373,39 @@ kbd {
 
 .pt-draft-target {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   min-width: 0;
   color: var(--muted);
   font-size: 12px;
+}
+
+.pt-draft-target .pt-dot {
+  margin-top: 6px;
+}
+
+.pt-draft-where {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pt-draft-name {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.pt-draft-path {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--faint);
+  font: 11px/16px ui-monospace, SFMono-Regular, Menlo, monospace;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .pt-dot {

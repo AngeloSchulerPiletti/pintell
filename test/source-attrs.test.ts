@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { test } from 'bun:test'
+import { expect, test } from 'bun:test'
 import { addJsxSourceAttrs, addVueSourceAttrs } from '../src/vite/source-attrs'
 
 test('vue templates get file:line:col on native elements only', async () => {
@@ -18,4 +18,11 @@ test('jsx gets file:line:col on intrinsic elements only', () => {
   assert.match(result.code, /<section data-pintell-src="src\/A\.tsx:3:5" className="x">/)
   assert.match(result.code, /<p data-pintell-src="src\/A\.tsx:5:7">/)
   assert.match(result.code, /<Button \/>/)
+})
+
+test('paths with quotes stay valid in vue and jsx', async () => {
+  const vue = await addVueSourceAttrs('<template>\n  <div />\n</template>\n', '/root/we"ird/App.vue', '/root')
+  expect(vue!.code).toContain('data-pintell-src="we&quot;ird/App.vue:2:3"')
+  const jsx = addJsxSourceAttrs('export const A = () => <div />\n', '/root/we"ird/A.tsx', '/root')
+  expect(jsx!.code).toContain('data-pintell-src={"we\\"ird/A.tsx:1:24"}')
 })
