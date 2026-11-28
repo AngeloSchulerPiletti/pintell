@@ -25,7 +25,7 @@ interface Pin {
   y: number
 }
 
-type Phase = 'picking' | 'writing' | 'ready' | 'working' | 'idle'
+type Phase = 'picking' | 'writing' | 'ready' | 'working' | 'waiting' | 'idle'
 
 const props = defineProps<{ config: ClientConfig }>()
 
@@ -102,8 +102,10 @@ const phase = computed<Phase>(() => {
     return 'picking'
   if (drafts.value.length)
     return 'ready'
-  if (working.value || pending.value.length)
+  if (working.value || comments.value.some(comment => comment.status === 'seen'))
     return 'working'
+  if (pending.value.length)
+    return 'waiting'
   return 'idle'
 })
 
@@ -121,8 +123,10 @@ const title = computed(() => {
       return drafts.value.length === 1 ? '1 comment ready' : `${drafts.value.length} comments ready`
     case 'working':
       return 'Claude is working on it'
+    case 'waiting':
+      return 'Waiting for Claude'
     default:
-      return 'Select an element to talk to Claude'
+      return comments.value.length ? 'Selection paused' : 'Select an element to talk to Claude'
   }
 })
 
@@ -257,8 +261,7 @@ function onBridgeMessage(message: BridgeToBrowser) {
   }
   else if (message.type === 'woken' && message.sessionId === sessionId.value) {
     working.value = message.via !== 'none'
-    if (message.via === 'none')
-      flash('Sent. Claude reads them with your next message in the terminal.')
+
   }
   else if (message.type === 'error') {
     flash(message.message)
@@ -421,7 +424,6 @@ function send() {
   if (!sessionId.value || !drafts.value.length)
     return
   stopPicking()
-  working.value = true
   bridge?.send({ type: 'send', sessionId: sessionId.value, wake: true })
 }
 
@@ -948,6 +950,7 @@ watch([visible, comments], () => nextTick(updatePins))
               <p
                 :key="title"
                 class="pt-title"
+                :title="phase === 'waiting' ? 'Sent. Claude reads your comments with your next message in the terminal.' : title"
               >
                 {{ title }}
               </p>

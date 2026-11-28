@@ -25,7 +25,7 @@ const cleanup = () => {
   restore()
   dev.kill()
   fakeClaude.kill()
-  spawnSync('sh', ['-c', `lsof -ti tcp:${bridgePort} -sTCP:LISTEN | xargs kill 2>/dev/null; lsof -ti tcp:${appPort} -sTCP:LISTEN | xargs kill 2>/dev/null; rm -rf ${exampleDir}/.pintell`])
+  spawnSync('sh', ['-c', `lsof -ti tcp:${bridgePort} -sTCP:LISTEN | xargs kill 2>/dev/null; lsof -ti tcp:${appPort} -sTCP:LISTEN | xargs kill 2>/dev/null; rm -rf ${exampleDir}/.pintell/f1e1d5a7-0c2b-4e1a-9b7e-3a1f2c9d8e01`])
 }
 
 try {

@@ -93,6 +93,6 @@ catch (error) { console.error('FAILED', error) }
 finally {
   console.log('errors', errors)
   dev.kill(); fakeClaude.kill()
-  spawnSync('sh', ['-c', `lsof -ti tcp:${bridgePort} -sTCP:LISTEN | xargs kill 2>/dev/null; lsof -ti tcp:${appPort} -sTCP:LISTEN | xargs kill 2>/dev/null; rm -rf ${exampleDir}/.pintell`])
+  spawnSync('sh', ['-c', `lsof -ti tcp:${bridgePort} -sTCP:LISTEN | xargs kill 2>/dev/null; lsof -ti tcp:${appPort} -sTCP:LISTEN | xargs kill 2>/dev/null; rm -rf ${exampleDir}/.pintell/drag-check`])
   process.exit(0)
 }

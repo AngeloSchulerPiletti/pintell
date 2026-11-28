@@ -17,32 +17,32 @@ export function listenShortcuts(options: ShortcutOptions, handlers: { toggle: ()
       handlers.escape()
       return
     }
-    if (options.toggle === false)
+    if (options.toggle === false || event.repeat)
       return
     const command = isMac ? event.metaKey : event.ctrlKey
-    if (!command || event.altKey || event.shiftKey) {
-      armedAt = 0
-      return
-    }
-    if (event.code === 'KeyC') {
+    if (event.code === 'KeyC' && command && !event.altKey && !event.shiftKey) {
       armedAt = Date.now()
       return
     }
-    if (event.code === 'KeyF' && armedAt && Date.now() - armedAt < CHORD_MS) {
+    if (event.code === 'KeyF' && armedAt && Date.now() - armedAt < CHORD_MS && !event.altKey && !event.shiftKey) {
+      if (!command && isEditable(event.composedPath()[0] ?? event.target))
+        return
       armedAt = 0
       event.preventDefault()
       event.stopPropagation()
       handlers.toggle()
+      return
     }
-  }
-  const onKeyUp = (event: KeyboardEvent) => {
-    if (event.key === 'Meta' || event.key === 'Control')
+    if (!['Meta', 'Control', 'Shift', 'Alt'].includes(event.key))
       armedAt = 0
   }
   window.addEventListener('keydown', onKey, true)
-  window.addEventListener('keyup', onKeyUp, true)
-  return () => {
-    window.removeEventListener('keydown', onKey, true)
-    window.removeEventListener('keyup', onKeyUp, true)
-  }
+  return () => window.removeEventListener('keydown', onKey, true)
+}
+
+export function isEditable(target: EventTarget | null) {
+  const element = target as HTMLElement | null
+  if (!element?.tagName)
+    return false
+  return element.isContentEditable || /^(?:INPUT|TEXTAREA|SELECT)$/.test(element.tagName)
 }
