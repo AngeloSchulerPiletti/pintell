@@ -698,11 +698,6 @@ watch([visible, comments], () => nextTick(updatePins))
         title="Show Pintell"
         @click="stackHidden = false"
       >
-        <img
-          :src="pinImage"
-          alt=""
-          draggable="false"
-        >
         <strong>Pintell</strong>
         <span>{{ drafts.length ? `${drafts.length} ready` : 'writing' }}</span>
       </button>
@@ -1400,7 +1395,7 @@ textarea::placeholder {
   align-items: center;
   gap: 8px;
   height: 40px;
-  padding: 0 16px 0 8px;
+  padding: 0 16px;
   border: 1px solid var(--line);
   border-radius: 999px;
   background: var(--paper);
@@ -1409,12 +1404,6 @@ textarea::placeholder {
   font-size: 13px;
   user-select: none;
   -webkit-user-select: none;
-}
-
-.pt-mini img {
-  width: 12px;
-  height: 28px;
-  animation: pt-sway 2.4s var(--ease) infinite;
 }
 
 .pt-mini strong {
