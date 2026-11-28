@@ -30,13 +30,25 @@ try {
     await wait(500)
     try { if ((await fetch(`http://localhost:${appPort}/`)).ok) break } catch {}
   }
-  const browser = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, defaultViewport: { width: 1440, height: 900, deviceScaleFactor: 2 } })
+  const browser = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, defaultViewport: { width: 1440, height: 900, deviceScaleFactor: 3 } })
   const page = await browser.newPage()
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }])
   await page.evaluateOnNewDocument(() => localStorage.removeItem('pintell:dock'))
   await page.goto(`http://localhost:${appPort}/`, { waitUntil: 'load' })
   await page.waitForFunction(() => !!document.querySelector('pintell-widget'))
   await wait(1200)
+  const rects = {}
+  const box = selector => page.evaluate((selector) => {
+    const [host, inner] = selector.split(' >>> ')
+    const element = inner ? document.querySelector(host).shadowRoot.querySelector(inner) : document.querySelector(host)
+    const r = element?.getBoundingClientRect()
+    return r ? { x: r.x, y: r.y, width: r.width, height: r.height } : null
+  }, selector)
+  const record = async (name, selectors) => {
+    rects[name] = {}
+    for (const [key, selector] of Object.entries(selectors))
+      rects[name][key] = await box(selector)
+  }
   const shot = name => page.screenshot({ path: join(out, `${name}.png`) })
   const point = async (selector, fx = 0.5, fy = 0.5) => {
     const box = await (await page.$(selector)).boundingBox()
@@ -46,14 +58,18 @@ try {
     const [x, y] = await point(selector, fx, fy)
     await page.mouse.move(x, y, { steps: 10 })
     await wait(500)
-    if (capture)
+    if (capture) {
       await shot('1-select')
+      await record('1-select', { focus: '.stat:nth-child(3)', dock: 'pintell-widget >>> .pt-dock' })
+    }
     await page.mouse.click(x, y)
     await wait(700)
     await page.keyboard.type(text, { delay: 6 })
     await wait(300)
-    if (capture)
+    if (capture) {
       await shot('2-write')
+      await record('2-write', { focus: 'pintell-widget >>> .pt-draft', target: '.stat:nth-child(3)', dock: 'pintell-widget >>> .pt-dock' })
+    }
     await page.keyboard.down('Meta'); await page.keyboard.press('Enter'); await page.keyboard.up('Meta')
     await wait(2200)
   }
@@ -67,6 +83,7 @@ try {
   await page.mouse.move(700, 60)
   await wait(900)
   await shot('3-ready')
+  await record('3-ready', { focus: 'pintell-widget >>> .pt-stack' })
 
   const stack = await page.evaluate(() => {
     const root = document.querySelector('pintell-widget').shadowRoot
@@ -109,6 +126,8 @@ try {
   await wait(1400)
   await page.mouse.move(700, 60)
   await shot('4-done')
+  await record('4-done', { focus: 'pintell-widget >>> .pt-stack' })
+  writeFileSync(join(out, 'rects.json'), JSON.stringify(rects, null, 2))
   await mcp.close()
   await browser.close()
   console.log('saved to', out)

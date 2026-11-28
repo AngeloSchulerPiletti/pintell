@@ -9,12 +9,17 @@ Comment on your running app in the browser. Claude reads it in your terminal and
 Open [Claude Code](https://claude.com/claude-code) in your project and paste this:
 
 ```text
-Set up Pintell (https://github.com/BrunaFusiger/pintell) in this project.
-Follow the "For Claude" section of its README, then tell me what to restart
-and how to open it.
-```
+Install Pintell (github.com/BrunaFusiger/pintell) in this project, so I can comment on my app in the browser and send the comments to you.
 
-That's it. Restart Claude Code and your dev server when Claude says so, open your app, and press **⌘ C F**.
+1. Run: claude plugin marketplace add BrunaFusiger/pintell
+2. Run: claude plugin install pintell@pintell --scope project
+3. Add the "pintell" npm package as a dev dependency, with this project's package manager.
+4. Connect it to the app:
+   - Nuxt: add 'pintell/nuxt' to modules in nuxt.config.
+   - Vite (Vue, React, Svelte...): add pintell() from 'pintell/vite' to plugins in vite.config.
+   - Next.js: render <Pintell /> from 'pintell/react' in a client component in the root layout, and put the output of `npx pintell token` in .env.local as NEXT_PUBLIC_PINTELL_TOKEN.
+5. Tell me in two lines what to restart and how to open it.
+```
 
 ## How you use it
 
