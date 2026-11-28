@@ -1,16 +1,29 @@
-![Pintell: comment on the web, talk in the terminal](docs/social/hero.png)
+<h1><img src="docs/readme/mark.png" height="38" alt=""> Pintell</h1>
 
-# Pintell
+![Pintell](docs/readme/cover.png)
 
-**Comment on the web, talk in the terminal.**
+Comment on your running app in the browser. Claude reads it in your terminal and makes the change.
 
-Pintell is a small dev-only widget for your running frontend. Pin a comment on any element, and send it, along with the element's details and screenshots, to a Claude Code session in your terminal. Claude reads the comments, opens the right file and replies next to each pin.
+## Get started
 
-Works with Vue, Nuxt, React (Vite or Next.js) and any other frontend.
+Open [Claude Code](https://claude.com/claude-code) in your project and paste this:
 
-| Select an element | Say what should change | Claude does the rest |
-|---|---|---|
-| ![Select an element](docs/social/x-1-select.png) | ![Write a comment](docs/social/x-2-write.png) | ![Claude replies next to each pin](docs/social/x-3-done.png) |
+```text
+Set up Pintell (https://github.com/BrunaFusiger/pintell) in this project.
+Follow the "For Claude" section of its README, then tell me what to restart
+and how to open it.
+```
+
+That's it. Restart Claude Code and your dev server when Claude says so, open your app, and press **⌘ C F**.
+
+## How you use it
+
+| | |
+|---|---|
+| ![Press ⌘ C F and click anything](docs/readme/step-1.png) | ![Say what should change](docs/readme/step-2.png) |
+| **1.** Press ⌘ C F and click anything | **2.** Say what should change |
+| ![Send it to Claude](docs/readme/step-3.png) | ![Claude changes the code and replies](docs/readme/step-4.png) |
+| **3.** Add a few, then send them to Claude | **4.** Claude changes the code and replies |
 
 ## How it works
 
@@ -25,7 +38,7 @@ see Claude's reply            ◀──   live over WebSocket               ◀�
 - The **Claude Code plugin** registers each session, gives Claude the `pintell_*` tools and a skill, and cleans up when the session ends.
 - The **bridge** is a tiny local server that connects the two. It starts by itself and stops after 10 idle minutes.
 
-## Install
+## Install by hand
 
 Pintell needs Node.js 18 or later and Claude Code 2.1.224 or later, on macOS or Linux. Windows is not supported yet.
 
@@ -230,3 +243,28 @@ Examples live in `examples/` (`vite-vue`, `vite-react`, `nuxt`, and `showcase` f
 ## License
 
 MIT
+
+## For Claude
+
+Instructions for an AI agent setting Pintell up in the user's project. Do every step, then report what you changed.
+
+1. **Check the basics.** The project must have a `package.json` and run on macOS or Linux. Claude Code must be 2.1.224 or later (`claude --version`). Pintell does not support Windows yet. If something is missing, say so and stop.
+2. **Install the Claude Code plugin** for this project:
+   ```sh
+   claude plugin marketplace add BrunaFusiger/pintell
+   claude plugin install pintell@pintell --scope project
+   ```
+3. **Add the package** as a dev dependency with the package manager the project already uses (look for `bun.lock`, `pnpm-lock.yaml`, `yarn.lock` or `package-lock.json`): `bun add -d pintell`, `pnpm add -D pintell`, `yarn add -D pintell` or `npm i -D pintell`.
+4. **Connect it to the app.** Find the framework from `package.json` and the config files, and make exactly one of these edits:
+   - **Nuxt** (`nuxt.config.*`): add `'pintell/nuxt'` to `modules`.
+   - **Vite with Vue, React, Svelte or anything else** (`vite.config.*`): `import pintell from 'pintell/vite'` and add `pintell()` to the end of `plugins`.
+   - **Next.js**: create a client component that renders `<Pintell />` from `pintell/react`, render it once in the root layout, then run `npx pintell token` and add `NEXT_PUBLIC_PINTELL_TOKEN=<token>` to `.env.local`. Make sure `.env.local` is git-ignored.
+   - **Other React setups**: render `<Pintell token={...} />` from `pintell/react` once near the root, with the token from `npx pintell token` passed through the project's usual way of handling env variables.
+   Keep the project's code style. Pintell only runs in development, so no production guards are needed.
+5. **Check it.** Start the dev server if it isn't running, open the app, and confirm a `<pintell-widget>` element is in the page (for example with the browser tool, or by checking the dev server logs for errors).
+6. **Tell the user**, in two or three short lines:
+   - restart Claude Code (so the plugin loads) and the dev server,
+   - open the app, click the page, and press **⌘ C F** (Ctrl C F on Linux),
+   - click anything, write what should change, and press **Send to Claude**.
+
+When the user sends comments later, use the `pintell_get_comments` tool, look at each comment's screenshots, make the change, and reply with `pintell_resolve`. The `pintell` skill in the plugin has the details.
