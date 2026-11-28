@@ -4,7 +4,7 @@ const external = ['vite', 'vue', 'react', '#app', 'virtual:pintell-entry', '@vue
 
 export default defineConfig([
   {
-    entry: { 'cli': 'src/node/cli.ts', 'vite': 'src/vite/index.ts', 'nuxt': 'src/nuxt/index.ts', 'nuxt-plugin': 'src/nuxt/plugin.ts', 'vue': 'src/vue/index.ts' },
+    entry: { 'vite': 'src/vite/index.ts', 'nuxt': 'src/nuxt/index.ts', 'nuxt-plugin': 'src/nuxt/plugin.ts', 'vue': 'src/vue/index.ts' },
     format: 'esm',
     outExtension: () => ({ js: '.mjs' }),
     platform: 'node',
@@ -13,6 +13,17 @@ export default defineConfig([
     external,
     splitting: true,
     clean: false,
+  },
+  {
+    entry: { cli: 'src/node/cli.ts' },
+    format: 'esm',
+    outExtension: () => ({ js: '.mjs' }),
+    platform: 'node',
+    target: 'node18',
+    outDir: 'dist',
+    external,
+    clean: false,
+    banner: { js: '#!/usr/bin/env node' },
   },
   {
     entry: { react: 'src/react/index.tsx' },
