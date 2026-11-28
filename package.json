@@ -1,6 +1,6 @@
 {
   "name": "pintell",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "Pin comments on your running frontend and send them to a Claude Code session in your terminal.",
   "type": "module",
   "license": "MIT",

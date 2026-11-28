@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Shots } from './capture'
 import type { BridgeToBrowser, ClientConfig, CommentStatus, PintellComment, PintellElement, PintellSettings, SessionInfo } from '../shared/types'
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { DEFAULT_ACCENT, DEFAULT_BACKGROUND, DEFAULT_PORT } from '../shared/constants'
 import { captureShots } from './capture'
 import pinImage from './pin.webp'
@@ -39,6 +39,9 @@ const STATUS: Record<CommentStatus, string> = {
 const DOCK_WIDTH = 560
 const host = shallowRef<HTMLElement | null>(null)
 const rootEl = ref<HTMLElement>()
+const stackEl = ref<HTMLElement>()
+const draftEl = ref<HTMLElement>()
+const stackHidden = ref(false)
 const draftInput = ref<HTMLTextAreaElement>()
 const accent = computed(() => props.config.accent ?? DEFAULT_ACCENT)
 const paper = computed(() => props.config.background ?? DEFAULT_BACKGROUND)
@@ -66,8 +69,8 @@ const activeId = ref<string | null>(null)
 const notice = ref<string | null>(null)
 const working = ref(false)
 
-const dock = reactive(loadDock())
-const drag = reactive({ active: false, moved: false, startX: 0, startY: 0, fromX: 0, fromY: 0 })
+const dock = loadDock()
+const drag = { active: false, moved: false, startX: 0, startY: 0, fromX: 0, fromY: 0 }
 
 function loadDock() {
   try {
@@ -79,11 +82,17 @@ function loadDock() {
   return { x: 0, y: 0 }
 }
 
-const dockStyle = computed(() => ({ transform: `translate(calc(-50% + ${dock.x}px), ${dock.y}px)` }))
+function applyDock() {
+  if (stackEl.value)
+    stackEl.value.style.transform = `translate(calc(-50% + ${dock.x}px), ${dock.y}px)`
+}
+
+watch(stackEl, applyDock, { flush: 'post' })
 
 const session = computed(() => sessions.value.find(item => item.id === sessionId.value) ?? null)
 const drafts = computed(() => comments.value.filter(comment => comment.status === 'draft'))
 const numbered = computed(() => new Map(comments.value.map((comment, index) => [comment.id, index + 1])))
+const repliesCount = computed(() => comments.value.filter(comment => comment.reply).length)
 const pending = computed(() => comments.value.filter(comment => comment.status === 'sent' || comment.status === 'seen'))
 
 const phase = computed<Phase>(() => {
@@ -470,6 +479,7 @@ function onAltClick(event: MouseEvent) {
 function onDockDown(event: PointerEvent) {
   if ((event.target as HTMLElement).closest('button, a, input, textarea'))
     return
+  event.preventDefault()
   drag.active = true
   drag.moved = false
   drag.startX = event.clientX
@@ -477,6 +487,8 @@ function onDockDown(event: PointerEvent) {
   drag.fromX = dock.x
   drag.fromY = dock.y
   ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+  document.documentElement.style.setProperty('user-select', 'none')
+  document.documentElement.style.setProperty('-webkit-user-select', 'none')
 }
 
 function onDockMove(event: PointerEvent) {
@@ -486,19 +498,48 @@ function onDockMove(event: PointerEvent) {
   const dy = event.clientY - drag.startY
   if (!drag.moved && Math.hypot(dx, dy) < 4)
     return
+  if (!drag.moved)
+    stackEl.value?.classList.add('pt-stack-dragging')
   drag.moved = true
   const limitX = Math.max(0, (window.innerWidth - DOCK_WIDTH) / 2 - 16)
   dock.x = Math.min(limitX, Math.max(-limitX, drag.fromX + dx))
   dock.y = Math.min(0, Math.max(-(window.innerHeight - 120), drag.fromY + dy))
+  applyDock()
 }
 
 function onDockUp() {
   if (!drag.active)
     return
   drag.active = false
+  stackEl.value?.classList.remove('pt-stack-dragging')
+  document.documentElement.style.removeProperty('user-select')
+  document.documentElement.style.removeProperty('-webkit-user-select')
   if (drag.moved)
     localStorage.setItem('pintell:dock', JSON.stringify(dock))
 }
+
+function overlaps(a: DOMRect, b: DOMRect) {
+  return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
+}
+
+watch(draft, (value) => {
+  if (!value) {
+    stackHidden.value = false
+    return
+  }
+  nextTick(() => {
+    if (!draftEl.value || !stackEl.value)
+      return
+    const gap = 8
+    const card = new DOMRect(value.x - gap, value.y - gap, draftEl.value.offsetWidth + gap * 2, draftEl.value.offsetHeight + gap * 2)
+    const panels = [...stackEl.value.children].map(child => child.getBoundingClientRect())
+    if (panels.some(panel => overlaps(card, panel))) {
+      menuOpen.value = false
+      settingsOpen.value = false
+      stackHidden.value = true
+    }
+  })
+})
 
 let stopShortcuts: (() => void) | undefined
 let pinTimer: ReturnType<typeof setInterval> | undefined
@@ -591,6 +632,7 @@ watch([visible, comments], () => nextTick(updatePins))
     <Transition name="pt-pop-in">
       <form
         v-if="draft"
+        ref="draftEl"
         class="pt-draft"
         :style="{ left: `${draft.x}px`, top: `${draft.y}px`, transformOrigin: `${draft.originX}px ${draft.originY}px` }"
         @submit.prevent="saveDraft"
@@ -633,10 +675,32 @@ watch([visible, comments], () => nextTick(updatePins))
     </Transition>
 
     <Transition name="pt-rise">
+      <button
+        v-if="visible && comments.length && !listOpen && !draft"
+        type="button"
+        class="pt-reopen"
+        title="Show comments"
+        @click="listOpen = true"
+      >
+        <img
+          :src="pinImage"
+          alt=""
+          draggable="false"
+        >
+        <span>{{ comments.length }} {{ comments.length === 1 ? 'comment' : 'comments' }}</span>
+        <span
+          v-if="repliesCount"
+          class="pt-reopen-replies"
+        >{{ repliesCount }} {{ repliesCount === 1 ? 'reply' : 'replies' }}</span>
+      </button>
+    </Transition>
+
+    <Transition name="pt-rise">
       <div
         v-if="visible"
+        ref="stackEl"
         class="pt-stack"
-        :style="dockStyle"
+        :class="{ 'pt-stack-hidden': stackHidden }"
       >
         <Transition name="pt-rise">
           <section
@@ -829,11 +893,46 @@ watch([visible, comments], () => nextTick(updatePins))
 
         <section
           class="pt-dock"
-          :class="{ 'pt-dock-dragging': drag.active && drag.moved }"
           @pointerdown="onDockDown"
           @pointermove="onDockMove"
           @pointerup="onDockUp"
         >
+          <span
+            class="pt-grip"
+            title="Drag to move"
+            aria-hidden="true"
+          >
+            <svg
+              viewBox="0 0 8 14"
+              width="8"
+              height="14"
+              fill="currentColor"
+            ><circle
+              cx="2"
+              cy="2"
+              r="1.25"
+            /><circle
+              cx="6"
+              cy="2"
+              r="1.25"
+            /><circle
+              cx="2"
+              cy="7"
+              r="1.25"
+            /><circle
+              cx="6"
+              cy="7"
+              r="1.25"
+            /><circle
+              cx="2"
+              cy="12"
+              r="1.25"
+            /><circle
+              cx="6"
+              cy="12"
+              r="1.25"
+            /></svg>
+          </span>
           <img
             :src="pinImage"
             alt=""
@@ -876,14 +975,7 @@ watch([visible, comments], () => nextTick(updatePins))
                   >
                     Sending to {{ sessionName(session!) }}
                   </button>
-                  <button
-                    v-if="!listOpen && comments.length"
-                    type="button"
-                    class="pt-session"
-                    @click="listOpen = true"
-                  >
-                    {{ comments.length }} {{ comments.length === 1 ? 'comment' : 'comments' }}
-                  </button>
+
                 </span>
               </Transition>
             </div>
@@ -1077,6 +1169,8 @@ kbd {
 }
 
 .pt-pin {
+  user-select: none;
+  -webkit-user-select: none;
   position: fixed;
   pointer-events: auto;
   width: 24px;
@@ -1249,8 +1343,85 @@ textarea::placeholder {
   touch-action: none;
 }
 
-.pt-dock-dragging {
+.pt-stack {
+  transition: opacity 280ms var(--ease), translate 360ms var(--ease), filter 280ms var(--ease);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.pt-stack-hidden {
+  opacity: 0;
+  translate: 0 24px;
+  filter: blur(8px);
+  pointer-events: none !important;
+}
+
+.pt-stack-hidden > * {
+  pointer-events: none !important;
+}
+
+.pt-stack-dragging,
+.pt-stack-dragging .pt-dock {
   cursor: grabbing;
+}
+
+.pt-grip {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 32px;
+  margin: 0 -8px 0 -12px;
+  border-radius: 8px;
+  color: var(--faint);
+  transition: color 200ms var(--ease), background 200ms var(--ease);
+}
+
+.pt-dock:hover .pt-grip {
+  color: var(--muted);
+  background: var(--subtle);
+}
+
+.pt-reopen {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 16px 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper);
+  box-shadow: var(--float);
+  font-weight: 500;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: box-shadow 200ms var(--ease), scale 200ms var(--ease);
+}
+
+.pt-reopen:hover {
+  box-shadow: 0 1px 2px rgba(26, 26, 26, 0.04), 0 20px 48px -16px rgba(26, 26, 26, 0.32);
+}
+
+.pt-reopen:active {
+  scale: 0.97;
+}
+
+.pt-reopen img {
+  width: 12px;
+  height: 28px;
+}
+
+.pt-reopen-replies {
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--tint);
+  color: var(--accent);
+  font-size: 12px;
+  line-height: 20px;
 }
 
 .pt-mark {
