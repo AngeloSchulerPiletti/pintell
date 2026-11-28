@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/logo.png" width="120" alt="Pintell"></p>
+![Pintell: comment on the web, talk in the terminal](docs/social/hero.png)
 
 # Pintell
 
@@ -8,7 +8,9 @@ Pintell is a small dev-only widget for your running frontend. Pin a comment on a
 
 Works with Vue, Nuxt, React (Vite or Next.js) and any other frontend.
 
-![Pintell panel with two comments, pinned on the page](docs/screenshot.png)
+| Select an element | Say what should change | Claude does the rest |
+|---|---|---|
+| ![Select an element](docs/social/x-1-select.png) | ![Write a comment](docs/social/x-2-write.png) | ![Claude replies next to each pin](docs/social/x-3-done.png) |
 
 ## How it works
 
@@ -212,7 +214,7 @@ bun test           # source transforms + end-to-end bridge/hooks/MCP flow
 node scripts/browser-check.mjs vite-vue   # drives an example in headless Chrome
 ```
 
-Examples live in `examples/` (`vite-vue`, `vite-react`, `nuxt`). The Claude plugin bundle in `claude-plugin/dist` is committed, because Claude Code installs plugins straight from the repo.
+Examples live in `examples/` (`vite-vue`, `vite-react`, `nuxt`, and `showcase` for the README images). `node scripts/showcase.mjs <folder>` captures the widget step by step, and `node scripts/compose.mjs <folder>` frames those captures into `docs/social/`. The Claude plugin bundle in `claude-plugin/dist` is committed, because Claude Code installs plugins straight from the repo.
 
 ## License
 

@@ -49,6 +49,17 @@
         "pintell": "workspace:*",
       },
     },
+    "examples/showcase": {
+      "name": "example-showcase",
+      "dependencies": {
+        "vue": "^3.5.0",
+      },
+      "devDependencies": {
+        "@vitejs/plugin-vue": "^6.0.0",
+        "pintell": "workspace:*",
+        "vite": "^7.0.0",
+      },
+    },
     "examples/vite-react": {
       "name": "example-vite-react",
       "dependencies": {
@@ -705,6 +716,8 @@
     "eventsource-parser": ["eventsource-parser@3.1.1", "", {}, "sha512-EKN1vKAMcZ8MlYMpaNuxN6R9yakzH6uajHcHVTqWJzvu5pWw9DyhbP35HH8MVBQ+dZjAfDxk+A8NiR9KWaXiyQ=="],
 
     "example-nuxt": ["example-nuxt@workspace:examples/nuxt"],
+
+    "example-showcase": ["example-showcase@workspace:examples/showcase"],
 
     "example-vite-react": ["example-vite-react@workspace:examples/vite-react"],
 

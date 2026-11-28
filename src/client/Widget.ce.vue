@@ -36,7 +36,7 @@ const STATUS: Record<CommentStatus, string> = {
   done: 'Done',
 }
 
-const DOCK_WIDTH = 480
+const DOCK_WIDTH = 560
 const host = shallowRef<HTMLElement | null>(null)
 const rootEl = ref<HTMLElement>()
 const draftInput = ref<HTMLTextAreaElement>()
@@ -109,7 +109,7 @@ const title = computed(() => {
     case 'writing':
       return 'Tell Claude what to change'
     case 'ready':
-      return drafts.value.length === 1 ? '1 comment ready for Claude' : `${drafts.value.length} comments ready for Claude`
+      return drafts.value.length === 1 ? '1 comment ready' : `${drafts.value.length} comments ready`
     case 'working':
       return 'Claude is working on it'
     default:
@@ -916,7 +916,8 @@ watch([visible, comments], () => nextTick(updatePins))
               v-else
               key="esc"
               class="pt-hint"
-            ><kbd>Esc</kbd> to pause</span>
+              title="Press Esc to pause"
+            ><kbd>Esc</kbd></span>
           </Transition>
           <button
             type="button"
@@ -1234,7 +1235,7 @@ textarea::placeholder {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  width: 480px;
+  width: 560px;
   max-width: calc(100vw - 32px);
 }
 
