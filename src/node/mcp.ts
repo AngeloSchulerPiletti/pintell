@@ -148,8 +148,8 @@ export async function startMcp(cliPath: string) {
     try {
       const result = await bridge.call<{ browsers: number }>('open')
       if (!result.browsers)
-        return text('No browser tab is connected to Pintell. Ask the user to open their app in dev mode (with the pintell Vite plugin, Nuxt module or React component installed), then try again. They can also press ⌘⇧. (Ctrl+Shift+. on Windows and Linux) in the app.')
-      return text(`Opened Pintell in ${result.browsers} browser tab(s). Shortcuts: ⌘⇧. toggles it, ⌥+click comments on an element, pressing C twice starts picking.`)
+        return text('No browser tab is connected to Pintell. Ask the user to open their app in dev mode (with the pintell Vite plugin, Nuxt module or React component installed), then try again. They can also press ⌘ + C, then F (Ctrl on Windows and Linux) in the app.')
+      return text(`Opened Pintell in ${result.browsers} browser tab(s). It opens with element selection on. Shortcuts: ⌘ C F opens or closes it, ⌥ + click comments on an element.`)
     }
     catch (error) {
       return failure(error)

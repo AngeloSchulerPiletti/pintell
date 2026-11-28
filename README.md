@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/logo.png" width="120" alt="Pintell"></p>
+
 # Pintell
 
 **Comment on the web, talk in the terminal.**
@@ -17,7 +19,7 @@ press Send                    ──▶   starts the session's next turn        
 see Claude's reply            ◀──   live over WebSocket               ◀── pintell_resolve
 ```
 
-- The **widget** runs in your app in dev mode, inside a Shadow DOM so your CSS can't break it, and it stays hidden until you call it.
+- The **widget** runs in your app in dev mode, inside a Shadow DOM so your CSS can't break it, and it stays hidden until you press ⌘ C F.
 - The **Claude Code plugin** registers each session, gives Claude the `pintell_*` tools and a skill, and cleans up when the session ends.
 - The **bridge** is a tiny local server that connects the two. It starts by itself and stops after 10 idle minutes.
 
@@ -92,20 +94,20 @@ Pintell only runs in development. The Vite plugin and the Nuxt module do nothing
 
 ## Use it
 
-Open your app, then open Pintell any of these ways:
+Press **⌘ + C, then F** (Ctrl on Windows and Linux) in your app. Pintell opens at the bottom of the screen, already picking:
+
+1. **Select an element.** Hover anything and click it.
+2. **Tell Claude what to change** and press **⌘↵**. A pin sticks where you clicked, and Pintell is ready for the next element right away.
+3. **Send to Claude.** Claude starts working in your terminal, and its replies appear next to each comment.
 
 | | |
 |---|---|
-| **⌘⇧.** (Ctrl+Shift+. on Windows and Linux) | Show or hide Pintell |
-| **⌥ + click** (Alt + click) | Comment on any element right away |
-| **C C** (press C twice outside a text field) | Start picking an element |
-| Ask Claude: "open pintell" | Claude opens it in your browser, with its own session selected |
+| **⌘ C F** (Ctrl C F) | Open Pintell and start selecting, or close it |
+| **⌥ + click** (Alt + click) | Comment on any element, even when Pintell is closed |
+| **Esc** | Pause selecting, then close |
+| Ask Claude "open pintell" | Claude opens it in your browser, with its own session selected |
 
-1. Pick an element and write what should change. Press **⌘↵** to save. Add as many comments as you like.
-2. Check the session at the top. It is pre-selected for you: the session that opened Pintell, or the one you used last for this project, or the most recently active one in the same folder.
-3. Press **Send to Claude**. Claude starts working right away, and its replies appear next to each comment.
-
-The small ⚡ button tells Claude to read the comments again at any time, for example after you edit one.
+The session your comments go to is shown under the title ("Sending to …"). Click it to pick another session or change the settings. Pintell pre-selects the session that opened it, or the one you used last for this project, or the most recently active one in the same folder.
 
 ## What Claude gets for each comment
 
@@ -137,33 +139,44 @@ your-project/
 
 ## How Claude gets started
 
-When you press Send, the bridge starts a turn in your session through Claude Code's [cross-session messaging](https://code.claude.com/docs/en/cross-session-messaging) socket, so there is nothing to type in the terminal.
+When you press Send, Pintell starts a turn in your session with a message that already lists your comments, so there is nothing to type in the terminal. It uses one of two routes:
 
-- This needs Claude Code 2.1.224 or later, on macOS or Linux. Windows has not been tested yet.
-- If your `crossSessionInbound` setting is `hold`, Claude Code asks you to approve the message first. If it is `refuse`, nothing is delivered.
-- If the session can't be reached that way, Pintell falls back to the plugin's [channel](https://code.claude.com/docs/en/channels), which only works when Claude Code was started with channels enabled.
-- In any case, the next message you type in the terminal tells Claude that new comments are waiting.
+**Messaging socket (default).** Pintell writes to Claude Code's [cross-session messaging](https://code.claude.com/docs/en/cross-session-messaging) socket. This needs Claude Code 2.1.224 or later, on macOS or Linux. Claude Code shows it as a message from another session, and it may ask you to approve it first:
+
+- If your session **bypasses permissions**, Claude Code holds every outside message for approval. To let them through, set `"crossSessionInbound": "accept"` in your **user** settings (`~/.claude/settings.json`). This setting is ignored in project settings, and it lets in messages from any of your local sessions, not only Pintell's.
+- If your session **prompts for permissions** (the default mode), messages are delivered directly.
+
+**Channel (no approval prompt).** Start Claude Code with Pintell's channel enabled, and Pintell uses that route instead:
+
+```sh
+claude --dangerously-load-development-channels plugin:pintell@pintell
+```
+
+Channels are a Claude Code research preview, so the flag is needed until Pintell is on the approved list. Team and Enterprise organizations must allow channels.
+
+Either way, the next message you type in the terminal also tells Claude that comments are waiting.
 
 ## Settings
 
-In the widget (⚙):
+In the widget (click "Sending to …"):
 
 - **Delete comments when the session ends**: on by default
-- **Start Claude when sending**: on by default
 - **Take screenshots**: on by default
 
 Plugin options (Vite and Nuxt):
 
 ```ts
 pintell({
-  accent: '#C98A55', // glowing accent color
-  background: '#0E2A26', // panel color
-  shortcuts: { toggle: true, altClick: true, doubleC: true },
+  accent: '#E5372F', // accent color
+  background: '#FFFFFF', // panel color
+  shortcuts: { toggle: true, altClick: true },
   sourceAttrs: true, // add data-pintell-src="file:line:col" to elements in dev
 })
 ```
 
 In Nuxt, pass the same options under the `pintell` key of `nuxt.config`.
+
+The default look follows a Swiss style: white surfaces, soft cream borders, Helvetica, and one red accent.
 
 Environment variables: `PINTELL_PORT` (default `4747`), `PINTELL_HOME` (default `~/.pintell`), `PINTELL_ALLOWED_ORIGINS` (extra comma-separated origins allowed to reach the bridge, on top of localhost, `*.localhost`, `*.local` and `*.test`).
 
@@ -186,6 +199,7 @@ npx pintell start    # start the bridge in the background
 
 - **"Bridge offline"**: start a Claude Code session with the plugin installed, or run `npx pintell start`.
 - **"No Claude Code session"**: the plugin's SessionStart hook hasn't run in any session. Restart Claude Code after installing the plugin.
+- **Claude Code asks you to approve each Pintell message**: your session bypasses permissions. See [How Claude gets started](#how-claude-gets-started).
 - **Send works, but Claude doesn't start**: check `crossSessionInbound` in your Claude Code settings. The comments are still waiting, and your next message in the terminal picks them up.
 - **Screenshots look slightly off**: Pintell redraws the page from the DOM, without asking for screen-sharing permission. Images from other origins without CORS headers, some `<canvas>` content and cross-origin iframes come out blank.
 

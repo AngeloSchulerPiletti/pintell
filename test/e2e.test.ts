@@ -135,7 +135,7 @@ test('full flow: register, comment, send, wake, read, resolve, delete, end', asy
   expect(woken.via).toBe('socket')
   await new Promise(resolve => setTimeout(resolve, 100))
   expect(JSON.parse(wakeLines[0])).toEqual({ type: 'auth', token: 'socket-token' })
-  expect(JSON.parse(wakeLines[1]).message.content).toContain('pintell_get_comments')
+  expect(JSON.parse(wakeLines[1]).message.content).toContain('Make this button full width on mobile')
 
   expect(hook('prompt', { session_id: 's1', cwd: project, prompt: 'again' })).toContain('1 new comment(s)')
 

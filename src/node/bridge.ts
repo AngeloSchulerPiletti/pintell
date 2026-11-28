@@ -101,18 +101,20 @@ export async function startBridge() {
     const session = record(sessionId)
     if (!session)
       return 'none'
-    const pending = (await readComments(session.cwd, sessionId)).filter(comment => comment.status === 'sent').length
-    const text = wakeText(Math.max(pending, 1))
+    const pending = (await readComments(session.cwd, sessionId)).filter(comment => comment.status === 'sent')
+    const text = wakeText(pending)
+    const channel = channelFor(session.pid)
     let via: WakeVia = 'none'
-    if (await wakeViaSocket(session, text)) {
+    if (session.channel && channel) {
+      send(channel, { type: 'wake', text })
+      via = 'channel'
+    }
+    else if (await wakeViaSocket(session, text)) {
       via = 'socket'
     }
-    else {
-      const channel = channelFor(session.pid)
-      if (channel) {
-        send(channel, { type: 'wake', text })
-        via = 'channel'
-      }
+    else if (channel) {
+      send(channel, { type: 'wake', text })
+      via = 'channel'
     }
     const message: BridgeToBrowser = { type: 'woken', sessionId, via }
     browsers().forEach(client => send(client, message))

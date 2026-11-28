@@ -17,7 +17,7 @@ export function App() {
     <main style={{ maxWidth: 960, margin: '0 auto', padding: '48px 24px', fontFamily: 'system-ui, sans-serif' }}>
       <header>
         <h1>Pricing</h1>
-        <p>Press ⌘⇧. to open Pintell, or ⌥ + click anything.</p>
+        <p>Press ⌘ C F to open Pintell, or ⌥ + click anything.</p>
       </header>
       <section style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16 }}>
         <PlanCard name="Starter" price="$0" />

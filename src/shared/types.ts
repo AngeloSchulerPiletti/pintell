@@ -61,7 +61,6 @@ export interface SessionInfo {
 export interface ShortcutOptions {
   toggle?: boolean
   altClick?: boolean
-  doubleC?: boolean
 }
 
 export interface ClientConfig {

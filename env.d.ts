@@ -3,3 +3,8 @@ declare module '*.vue' {
   const component: DefineComponent<any, any, any>
   export default component
 }
+
+declare module '*.webp' {
+  const src: string
+  export default src
+}

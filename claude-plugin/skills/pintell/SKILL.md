@@ -12,9 +12,8 @@ Pintell lets the user pin comments on elements of their running app in the brows
 When the user asks to open Pintell or the comment tool, call `pintell_open`. It opens the widget in every browser tab running the app in dev mode, with this session pre-selected. If no tab is connected, tell the user to open their app in dev mode, and check the install steps below.
 
 Shortcuts in the app:
-- ⌘⇧. (Ctrl+Shift+. on Windows and Linux) shows or hides Pintell
+- ⌘ + C, then F (Ctrl on Windows and Linux) opens Pintell with element selection already on, or closes it
 - ⌥ + click (Alt + click) comments on any element right away
-- Press C twice, outside a text field, to start picking an element
 
 ## Handle comments
 

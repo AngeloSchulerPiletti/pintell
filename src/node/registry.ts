@@ -15,6 +15,7 @@ export interface SessionRecord {
   lastActive: string
   socket: string | null
   socketToken: string | null
+  channel?: boolean
 }
 
 export function isAlive(pid: number) {
@@ -50,6 +51,19 @@ export function findClaudePid(): number {
     }
   }
   return process.ppid
+}
+
+/**
+ * Tells whether the Claude Code process was started with the Pintell channel enabled.
+ */
+export function startedWithChannel(pid: number) {
+  try {
+    const args = execFileSync('ps', ['-o', 'args=', '-p', String(pid)], { encoding: 'utf8' })
+    return /--(?:dangerously-load-development-)?channels\b/.test(args) && /pintell/.test(args)
+  }
+  catch {
+    return false
+  }
 }
 
 function recordFile(id: string) {

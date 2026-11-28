@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import process from 'node:process'
 import { DATA_DIR } from '../shared/constants'
 import { ensureBridge, notifyBridge } from './ensure-bridge'
-import { findClaudePid, listSessions, readSession, removeSession, writeSession } from './registry'
+import { findClaudePid, listSessions, readSession, removeSession, startedWithChannel, writeSession } from './registry'
 import { deleteSessionData, listSessionFolders, readComments, readSettings } from './store'
 import { getToken } from './token'
 
@@ -73,9 +73,11 @@ export async function runHook(name: string, cliPath: string) {
 
   if (name === 'session-start') {
     const previous = await readSession(input.session_id)
+    const pid = findClaudePid()
     await writeSession({
       id: input.session_id,
-      pid: findClaudePid(),
+      pid,
+      channel: startedWithChannel(pid),
       cwd,
       title: titleFrom(input, previous?.title ?? null),
       startedAt: previous?.startedAt ?? now,

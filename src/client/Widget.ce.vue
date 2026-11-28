@@ -4,15 +4,17 @@ import type { BridgeToBrowser, ClientConfig, CommentStatus, PintellComment, Pint
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { DEFAULT_ACCENT, DEFAULT_BACKGROUND, DEFAULT_PORT } from '../shared/constants'
 import { captureShots } from './capture'
+import pinImage from './pin.webp'
 import { describeElement, findElement, inspectElement } from './inspect'
-import { altClickLabel, listenShortcuts, toggleLabel } from './shortcuts'
+import { altClickKeys, listenShortcuts, toggleKeys } from './shortcuts'
 import { connectBridge } from './socket'
 
 interface Draft {
   element: PintellElement
-  target: Element
   x: number
   y: number
+  originX: number
+  originY: number
   shots: Promise<Shots | null>
 }
 
@@ -23,30 +25,32 @@ interface Pin {
   y: number
 }
 
+type Phase = 'picking' | 'writing' | 'ready' | 'working' | 'idle'
+
 const props = defineProps<{ config: ClientConfig }>()
 
-const STATUS_LABEL: Record<CommentStatus, string> = {
-  draft: 'Draft',
+const STATUS: Record<CommentStatus, string> = {
+  draft: 'Not sent yet',
   sent: 'Sent',
   seen: 'Claude is on it',
   done: 'Done',
 }
 
-const LAUNCHER_SIZE = 48
+const DOCK_WIDTH = 480
 const host = shallowRef<HTMLElement | null>(null)
+const rootEl = ref<HTMLElement>()
+const draftInput = ref<HTMLTextAreaElement>()
 const accent = computed(() => props.config.accent ?? DEFAULT_ACCENT)
-const background = computed(() => props.config.background ?? DEFAULT_BACKGROUND)
+const paper = computed(() => props.config.background ?? DEFAULT_BACKGROUND)
 const port = computed(() => props.config.port ?? DEFAULT_PORT)
 const rootKey = computed(() => `pintell:${props.config.root ?? location.host}`)
 
 const visible = ref(sessionStorage.getItem('pintell:visible') === '1')
-const panelOpen = ref(true)
-const view = ref<'list' | 'settings'>('list')
-const scope = ref<'page' | 'all'>('page')
 const connected = ref(false)
 const sessions = ref<SessionInfo[]>([])
 const sessionId = ref<string | null>(null)
-const sessionMenu = ref(false)
+const menuOpen = ref(false)
+const listOpen = ref(true)
 const comments = ref<PintellComment[]>([])
 const settings = ref<PintellSettings>({ deleteOnSessionEnd: true, wakeOnSend: true, screenshots: true })
 const picking = ref(false)
@@ -56,44 +60,69 @@ const draftText = ref('')
 const saving = ref(false)
 const pins = shallowRef<Pin[]>([])
 const activeId = ref<string | null>(null)
-const toast = ref<string | null>(null)
-const draftInput = ref<HTMLTextAreaElement>()
-const rootEl = ref<HTMLElement>()
-const currentPath = ref(location.pathname)
+const notice = ref<string | null>(null)
+const working = ref(false)
 
-const launcher = reactive(loadLauncher())
-const dragging = reactive({ active: false, moved: false, startX: 0, startY: 0, x: 0, y: 0 })
+const dock = reactive(loadDock())
+const drag = reactive({ active: false, moved: false, startX: 0, startY: 0, fromX: 0, fromY: 0 })
 
-function loadLauncher(): { side: 'left' | 'right', y: number } {
+function loadDock() {
   try {
-    const saved = JSON.parse(localStorage.getItem('pintell:launcher') ?? '')
-    if (saved.side === 'left' || saved.side === 'right')
-      return { side: saved.side, y: Number(saved.y) || window.innerHeight - 80 }
+    const saved = JSON.parse(localStorage.getItem('pintell:dock') ?? '')
+    if (typeof saved.x === 'number' && typeof saved.y === 'number')
+      return { x: saved.x as number, y: saved.y as number }
   }
   catch {}
-  return { side: 'right', y: window.innerHeight - LAUNCHER_SIZE - 24 }
+  return { x: 0, y: 0 }
 }
 
-const launcherStyle = computed(() => {
-  if (dragging.active && dragging.moved)
-    return { left: `${dragging.x}px`, top: `${dragging.y}px` }
-  const y = Math.min(Math.max(16, launcher.y), window.innerHeight - LAUNCHER_SIZE - 16)
-  return launcher.side === 'left' ? { left: '24px', top: `${y}px` } : { right: '24px', top: `${y}px` }
-})
-
-const panelStyle = computed(() => {
-  const side = launcher.side === 'left' ? { left: '24px' } : { right: '24px' }
-  const y = Math.min(Math.max(16, launcher.y), window.innerHeight - LAUNCHER_SIZE - 16)
-  if (y > window.innerHeight / 2)
-    return { ...side, bottom: `${window.innerHeight - y + 8}px` }
-  return { ...side, top: `${y + LAUNCHER_SIZE + 8}px` }
-})
+const dockStyle = computed(() => ({ transform: `translate(calc(-50% + ${dock.x}px), ${dock.y}px)` }))
 
 const session = computed(() => sessions.value.find(item => item.id === sessionId.value) ?? null)
 const drafts = computed(() => comments.value.filter(comment => comment.status === 'draft'))
 const numbered = computed(() => new Map(comments.value.map((comment, index) => [comment.id, index + 1])))
-const shownComments = computed(() => scope.value === 'all' ? comments.value : comments.value.filter(comment => comment.path === currentPath.value))
-const badge = computed(() => drafts.value.length || comments.value.filter(comment => comment.status !== 'done').length)
+const pending = computed(() => comments.value.filter(comment => comment.status === 'sent' || comment.status === 'seen'))
+
+const phase = computed<Phase>(() => {
+  if (draft.value)
+    return 'writing'
+  if (picking.value)
+    return 'picking'
+  if (drafts.value.length)
+    return 'ready'
+  if (working.value || pending.value.length)
+    return 'working'
+  return 'idle'
+})
+
+const title = computed(() => {
+  if (!connected.value)
+    return 'Pintell is not connected'
+  if (!session.value)
+    return 'Start Claude Code to begin'
+  switch (phase.value) {
+    case 'picking':
+      return 'Select an element to talk to Claude'
+    case 'writing':
+      return 'Tell Claude what to change'
+    case 'ready':
+      return drafts.value.length === 1 ? '1 comment ready for Claude' : `${drafts.value.length} comments ready for Claude`
+    case 'working':
+      return 'Claude is working on it'
+    default:
+      return 'Select an element to talk to Claude'
+  }
+})
+
+const subtitle = computed(() => {
+  if (!connected.value)
+    return 'Open a Claude Code session with the Pintell plugin'
+  if (!session.value)
+    return 'Pintell sends your comments to a Claude Code session'
+  if (phase.value === 'writing')
+    return 'Be specific, Claude also sees a screenshot'
+  return null
+})
 
 let bridge: ReturnType<typeof connectBridge> | null = null
 let openRequest: string | null = null
@@ -111,10 +140,14 @@ function ago(value: string) {
   if (seconds < 60)
     return 'just now'
   if (seconds < 3600)
-    return `${Math.floor(seconds / 60)}m ago`
+    return `${Math.floor(seconds / 60)} min ago`
   if (seconds < 86400)
-    return `${Math.floor(seconds / 3600)}h ago`
-  return `${Math.floor(seconds / 86400)}d ago`
+    return `${Math.floor(seconds / 3600)} h ago`
+  return `${Math.floor(seconds / 86400)} d ago`
+}
+
+function elementLabel(element: PintellElement) {
+  return element.components[0] ? `${element.components[0]} · ${element.tag}` : element.tag
 }
 
 function shotUrl(comment: PintellComment, kind: 'element' | 'viewport') {
@@ -142,12 +175,12 @@ function pickDefaultSession(list: SessionInfo[]) {
   return [...pool].sort((a, b) => b.lastActive.localeCompare(a.lastActive))[0]?.id ?? null
 }
 
-function selectSession(id: string, moveDrafts = true) {
-  sessionMenu.value = false
+function selectSession(id: string) {
+  menuOpen.value = false
   if (id === sessionId.value)
     return
   const previous = sessionId.value
-  if (moveDrafts && previous && drafts.value.length)
+  if (previous && drafts.value.length)
     bridge?.send({ type: 'move', from: previous, to: id })
   sessionId.value = id
   localStorage.setItem(`${rootKey.value}:session`, id)
@@ -168,47 +201,51 @@ function onBridgeMessage(message: BridgeToBrowser) {
   else if (message.type === 'comments' && message.sessionId === sessionId.value) {
     comments.value = message.comments
     settings.value = message.settings
+    if (!pending.value.length)
+      working.value = false
     nextTick(updatePins)
   }
   else if (message.type === 'open') {
     openRequest = message.sessionId
     if (message.sessionId && sessions.value.some(item => item.id === message.sessionId))
       selectSession(message.sessionId)
-    show()
+    open()
   }
   else if (message.type === 'woken' && message.sessionId === sessionId.value) {
-    showToast(message.via === 'none'
-      ? 'Sent. Claude will read them with your next message in the terminal.'
-      : 'Claude is reading your comments.')
+    working.value = message.via !== 'none'
+    if (message.via === 'none')
+      flash('Sent. Claude reads them with your next message in the terminal.')
   }
   else if (message.type === 'error') {
-    showToast(message.message)
+    flash(message.message)
   }
 }
 
-let toastTimer: ReturnType<typeof setTimeout> | undefined
-function showToast(text: string) {
-  toast.value = text
-  clearTimeout(toastTimer)
-  toastTimer = setTimeout(() => (toast.value = null), 4000)
+let noticeTimer: ReturnType<typeof setTimeout> | undefined
+function flash(text: string) {
+  notice.value = text
+  clearTimeout(noticeTimer)
+  noticeTimer = setTimeout(() => (notice.value = null), 4200)
 }
 
-function show() {
+function open() {
   visible.value = true
-  panelOpen.value = true
+  if (!draft.value)
+    startPicking()
 }
 
-function hide() {
+function close() {
   stopPicking()
   draft.value = null
+  menuOpen.value = false
   visible.value = false
 }
 
 function toggle() {
   if (visible.value)
-    hide()
+    close()
   else
-    show()
+    open()
 }
 
 watch(visible, value => sessionStorage.setItem('pintell:visible', value ? '1' : '0'))
@@ -223,8 +260,12 @@ function targetAt(x: number, y: number) {
 }
 
 function onPickMove(event: PointerEvent) {
+  if (isOwn(event)) {
+    hover.value = null
+    return
+  }
   const target = targetAt(event.clientX, event.clientY)
-  hover.value = target ? { rect: target.getBoundingClientRect(), label: describeElement(target).label } : null
+  hover.value = target ? { rect: target.getBoundingClientRect(), label: describeElement(target).label.replace(' › ', ' · ') } : null
 }
 
 function swallow(event: Event) {
@@ -247,9 +288,12 @@ function onPickClick(event: MouseEvent) {
 const PICK_SWALLOW = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'dblclick', 'contextmenu'] as const
 
 function startPicking() {
+  if (picking.value)
+    return
   draft.value = null
-  show()
+  menuOpen.value = false
   picking.value = true
+  document.documentElement.style.setProperty('cursor', 'crosshair', 'important')
   window.addEventListener('pointermove', onPickMove, true)
   window.addEventListener('click', onPickClick, true)
   PICK_SWALLOW.forEach(name => window.addEventListener(name, swallow, true))
@@ -258,19 +302,25 @@ function startPicking() {
 function stopPicking() {
   picking.value = false
   hover.value = null
+  document.documentElement.style.removeProperty('cursor')
   window.removeEventListener('pointermove', onPickMove, true)
   window.removeEventListener('click', onPickClick, true)
   PICK_SWALLOW.forEach(name => window.removeEventListener(name, swallow, true))
 }
 
 function startDraft(target: Element, clientX: number, clientY: number) {
-  show()
-  const element = inspectElement(target, clientX, clientY, props.config.root)
+  visible.value = true
+  const width = 320
+  const height = 200
+  const x = Math.min(Math.max(16, clientX - width / 2), window.innerWidth - width - 16)
+  const below = clientY + 16 + height < window.innerHeight - 120
+  const y = below ? clientY + 16 : Math.max(16, clientY - 16 - height)
   draft.value = {
-    element,
-    target,
-    x: Math.min(Math.max(16, clientX - 160), window.innerWidth - 336),
-    y: clientY + 16 + 208 > window.innerHeight ? Math.max(16, clientY - 16 - 208) : clientY + 16,
+    element: inspectElement(target, clientX, clientY, props.config.root),
+    x,
+    y,
+    originX: clientX - x,
+    originY: below ? 0 : height,
     shots: settings.value.screenshots && host.value
       ? captureShots(target, host.value, accent.value).catch((error) => {
           console.warn('[pintell] screenshot failed', error)
@@ -280,6 +330,11 @@ function startDraft(target: Element, clientX: number, clientY: number) {
   }
   draftText.value = ''
   nextTick(() => draftInput.value?.focus())
+}
+
+function cancelDraft() {
+  draft.value = null
+  startPicking()
 }
 
 async function saveDraft() {
@@ -304,8 +359,8 @@ async function saveDraft() {
       },
     })
     draft.value = null
-    panelOpen.value = true
-    view.value = 'list'
+    listOpen.value = true
+    startPicking()
   }
   finally {
     saving.value = false
@@ -317,16 +372,12 @@ function remove(comment: PintellComment) {
     bridge?.send({ type: 'delete', sessionId: sessionId.value, id: comment.id })
 }
 
-function sendAll() {
-  if (sessionId.value && drafts.value.length)
-    bridge?.send({ type: 'send', sessionId: sessionId.value, wake: settings.value.wakeOnSend })
-  if (!settings.value.wakeOnSend)
-    showToast('Sent. Press the bolt when you want Claude to read them.')
-}
-
-function wake() {
-  if (sessionId.value)
-    bridge?.send({ type: 'wake', sessionId: sessionId.value })
+function send() {
+  if (!sessionId.value || !drafts.value.length)
+    return
+  stopPicking()
+  working.value = true
+  bridge?.send({ type: 'send', sessionId: sessionId.value, wake: true })
 }
 
 function setSetting(key: keyof PintellSettings, value: boolean) {
@@ -345,7 +396,6 @@ function locate(comment: PintellComment) {
 }
 
 function updatePins() {
-  currentPath.value = location.pathname
   if (!visible.value) {
     pins.value = []
     return
@@ -368,8 +418,7 @@ function updatePins() {
 
 function onPinClick(pin: Pin) {
   activeId.value = pin.comment.id
-  panelOpen.value = true
-  view.value = 'list'
+  listOpen.value = true
   nextTick(() => host.value?.shadowRoot?.querySelector(`[data-comment="${pin.comment.id}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
 }
 
@@ -382,35 +431,37 @@ function onAltClick(event: MouseEvent) {
     startDraft(target, event.clientX, event.clientY)
 }
 
-function onLauncherDown(event: PointerEvent) {
-  dragging.active = true
-  dragging.moved = false
-  dragging.startX = event.clientX
-  dragging.startY = event.clientY
+function onDockDown(event: PointerEvent) {
+  if ((event.target as HTMLElement).closest('button, a, input, textarea'))
+    return
+  drag.active = true
+  drag.moved = false
+  drag.startX = event.clientX
+  drag.startY = event.clientY
+  drag.fromX = dock.x
+  drag.fromY = dock.y
   ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
 }
 
-function onLauncherMove(event: PointerEvent) {
-  if (!dragging.active)
+function onDockMove(event: PointerEvent) {
+  if (!drag.active)
     return
-  if (!dragging.moved && Math.hypot(event.clientX - dragging.startX, event.clientY - dragging.startY) < 4)
+  const dx = event.clientX - drag.startX
+  const dy = event.clientY - drag.startY
+  if (!drag.moved && Math.hypot(dx, dy) < 4)
     return
-  dragging.moved = true
-  dragging.x = event.clientX - LAUNCHER_SIZE / 2
-  dragging.y = event.clientY - LAUNCHER_SIZE / 2
+  drag.moved = true
+  const limitX = Math.max(0, (window.innerWidth - DOCK_WIDTH) / 2 - 16)
+  dock.x = Math.min(limitX, Math.max(-limitX, drag.fromX + dx))
+  dock.y = Math.min(0, Math.max(-(window.innerHeight - 120), drag.fromY + dy))
 }
 
-function onLauncherUp(event: PointerEvent) {
-  if (!dragging.active)
+function onDockUp() {
+  if (!drag.active)
     return
-  dragging.active = false
-  if (!dragging.moved) {
-    panelOpen.value = !panelOpen.value
-    return
-  }
-  launcher.side = event.clientX < window.innerWidth / 2 ? 'left' : 'right'
-  launcher.y = Math.min(Math.max(16, event.clientY - LAUNCHER_SIZE / 2), window.innerHeight - LAUNCHER_SIZE - 16)
-  localStorage.setItem('pintell:launcher', JSON.stringify(launcher))
+  drag.active = false
+  if (drag.moved)
+    localStorage.setItem('pintell:dock', JSON.stringify(dock))
 }
 
 let stopShortcuts: (() => void) | undefined
@@ -422,21 +473,24 @@ onMounted(() => {
   bridge = connectBridge({ port: props.config.port, token: props.config.token, root: props.config.root, onMessage: onBridgeMessage, onStatus: value => (connected.value = value) })
   stopShortcuts = listenShortcuts(props.config.shortcuts ?? {}, {
     toggle,
-    pick: () => (picking.value ? stopPicking() : startPicking()),
     escape: () => {
-      if (picking.value)
-        stopPicking()
+      if (menuOpen.value)
+        menuOpen.value = false
       else if (draft.value)
-        draft.value = null
-      else if (sessionMenu.value)
-        sessionMenu.value = false
+        cancelDraft()
+      else if (picking.value)
+        stopPicking()
+      else if (visible.value)
+        close()
     },
   })
   window.addEventListener('click', onAltClick, true)
   window.addEventListener('scroll', updatePins, { passive: true, capture: true })
   window.addEventListener('resize', updatePins)
   pinTimer = setInterval(updatePins, 500)
-  ;(window as any).pintell = { open: show, close: hide, toggle, comment: startPicking }
+  ;(window as any).pintell = { open, close, toggle }
+  if (visible.value)
+    startPicking()
 })
 
 onBeforeUnmount(() => {
@@ -457,28 +511,25 @@ watch([visible, comments], () => nextTick(updatePins))
   <div
     ref="rootEl"
     class="pt"
-    :style="{ '--accent': accent, '--bg': background }"
+    :style="{ '--accent': accent, '--paper': paper }"
   >
-    <div
-      v-if="picking"
-      class="pt-picker"
-    >
+    <Transition name="pt-fade">
       <div
-        v-if="hover"
+        v-if="picking && hover"
         class="pt-outline"
         :style="{ left: `${hover.rect.left}px`, top: `${hover.rect.top}px`, width: `${hover.rect.width}px`, height: `${hover.rect.height}px` }"
       >
         <span
           class="pt-outline-label"
-          :class="{ 'pt-outline-label-inside': hover.rect.top < 32 }"
-        >{{ hover.label }} <em>{{ Math.round(hover.rect.width) }}×{{ Math.round(hover.rect.height) }}</em></span>
+          :class="{ 'pt-outline-label-inside': hover.rect.top < 40 }"
+        >{{ hover.label }}<span class="pt-faint">{{ Math.round(hover.rect.width) }} × {{ Math.round(hover.rect.height) }}</span></span>
       </div>
-      <div class="pt-hint">
-        Click what you want to comment on <span class="pt-key">Esc</span> to cancel
-      </div>
-    </div>
+    </Transition>
 
-    <template v-if="visible">
+    <TransitionGroup
+      v-if="visible"
+      name="pt-pop"
+    >
       <button
         v-for="pin in pins"
         :key="pin.comment.id"
@@ -489,250 +540,94 @@ watch([visible, comments], () => nextTick(updatePins))
         :title="pin.comment.text"
         @click="onPinClick(pin)"
       >
-        {{ pin.number }}
+        <img
+          :src="pinImage"
+          alt=""
+          class="pt-pin-image"
+          draggable="false"
+        >
+        <span class="pt-pin-number">{{ pin.number }}</span>
       </button>
-    </template>
+    </TransitionGroup>
 
-    <form
-      v-if="draft"
-      class="pt-draft"
-      :style="{ left: `${draft.x}px`, top: `${draft.y}px` }"
-      @submit.prevent="saveDraft"
-    >
-      <div class="pt-draft-target">
-        <span class="pt-dot" />
-        <span class="pt-mono pt-truncate">{{ draft.element.components[0] ? `${draft.element.components[0]} › ${draft.element.tag}` : draft.element.tag }}</span>
-        <span
-          v-if="draft.element.source"
-          class="pt-muted pt-mono pt-truncate"
-        >{{ draft.element.source }}</span>
-      </div>
-      <textarea
-        ref="draftInput"
-        v-model="draftText"
-        rows="4"
-        placeholder="What should change here?"
-        @keydown.meta.enter.prevent="saveDraft"
-        @keydown.ctrl.enter.prevent="saveDraft"
-        @keydown.stop
-      />
-      <p
-        v-if="!sessionId"
-        class="pt-warning"
+    <Transition name="pt-pop-in">
+      <form
+        v-if="draft"
+        class="pt-draft"
+        :style="{ left: `${draft.x}px`, top: `${draft.y}px`, transformOrigin: `${draft.originX}px ${draft.originY}px` }"
+        @submit.prevent="saveDraft"
       >
-        No Claude Code session with the Pintell plugin is running, so there is nowhere to save this yet.
-      </p>
-      <div class="pt-row">
-        <span class="pt-muted pt-small"><span class="pt-key">⌘ ↵</span> to save</span>
-        <div class="pt-row pt-gap-8">
+        <div class="pt-draft-target">
+          <span class="pt-dot" />
+          <span class="pt-truncate">{{ elementLabel(draft.element) }}</span>
+          <span
+            v-if="draft.element.source"
+            class="pt-faint pt-mono pt-truncate"
+          >{{ draft.element.source }}</span>
+        </div>
+        <textarea
+          ref="draftInput"
+          v-model="draftText"
+          rows="3"
+          placeholder="What should Claude change here?"
+          @keydown.meta.enter.prevent="saveDraft"
+          @keydown.ctrl.enter.prevent="saveDraft"
+          @keydown.stop
+        />
+        <div class="pt-draft-footer">
           <button
             type="button"
-            class="pt-button pt-button-ghost"
-            @click="draft = null"
+            class="pt-link"
+            @click="cancelDraft"
           >
             Cancel
           </button>
           <button
             type="submit"
-            class="pt-button pt-button-primary"
+            class="pt-button pt-button-ink"
             :disabled="!draftText.trim() || !sessionId || saving"
           >
-            {{ saving ? 'Saving…' : 'Save' }}
+            Add comment
+            <span class="pt-button-keys">⌘↵</span>
           </button>
         </div>
-      </div>
-    </form>
+      </form>
+    </Transition>
 
-    <template v-if="visible">
-      <section
-        v-if="panelOpen"
-        class="pt-panel"
-        :style="panelStyle"
+    <Transition name="pt-rise">
+      <div
+        v-if="visible"
+        class="pt-stack"
+        :style="dockStyle"
       >
-        <header class="pt-header">
-          <div class="pt-brand">
-            <span class="pt-logo">
-              <svg
-                viewBox="0 0 24 24"
-                width="16"
-                height="16"
-              ><path
-                d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7Z"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linejoin="round"
-              /><circle
-                cx="12"
-                cy="9"
-                r="2.5"
-                fill="currentColor"
-              /></svg>
-            </span>
-            <span class="pt-title">Pintell</span>
-          </div>
-          <div class="pt-row pt-gap-4">
-            <button
-              type="button"
-              class="pt-icon"
-              :class="{ 'pt-icon-on': view === 'settings' }"
-              title="Settings"
-              @click="view = view === 'settings' ? 'list' : 'settings'"
-            >
-              <svg
-                viewBox="0 0 24 24"
-                width="16"
-                height="16"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-              ><path d="M4 7h10M18 7h2M4 17h2M10 17h10" /><circle
-                cx="16"
-                cy="7"
-                r="2"
-              /><circle
-                cx="8"
-                cy="17"
-                r="2"
-              /></svg>
-            </button>
-            <button
-              type="button"
-              class="pt-icon"
-              title="Hide Pintell"
-              @click="hide"
-            >
-              <svg
-                viewBox="0 0 24 24"
-                width="16"
-                height="16"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-              ><path d="M6 6l12 12M18 6 6 18" /></svg>
-            </button>
-          </div>
-        </header>
-
-        <div class="pt-session">
-          <button
-            type="button"
-            class="pt-session-button"
-            :disabled="!sessions.length"
-            @click="sessionMenu = !sessionMenu"
+        <Transition name="pt-rise">
+          <section
+            v-if="comments.length && listOpen"
+            class="pt-list-card"
           >
-            <span
-              class="pt-status-dot"
-              :class="{ 'pt-status-dot-on': connected && session }"
-            />
-            <span class="pt-session-text">
-              <span class="pt-truncate">{{ !connected ? 'Bridge offline' : session ? sessionName(session) : 'No Claude Code session' }}</span>
-              <span class="pt-muted pt-small pt-truncate">{{ !connected ? 'Start Claude Code with the Pintell plugin' : session ? `${folderName(session.cwd)} · ${ago(session.lastActive)}` : 'Start Claude Code with the Pintell plugin' }}</span>
-            </span>
-            <svg
-              v-if="sessions.length"
-              viewBox="0 0 24 24"
-              width="16"
-              height="16"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-            ><path d="m7 10 5 5 5-5" /></svg>
-          </button>
-          <div
-            v-if="sessionMenu"
-            class="pt-menu"
-          >
-            <button
-              v-for="item in sessions"
-              :key="item.id"
-              type="button"
-              class="pt-menu-item"
-              :class="{ 'pt-menu-item-on': item.id === sessionId }"
-              @click="selectSession(item.id)"
+            <header class="pt-list-header">
+              <span>Comments <span class="pt-faint">{{ comments.length }}</span></span>
+              <button
+                type="button"
+                class="pt-link"
+                @click="listOpen = false"
+              >
+                Hide
+              </button>
+            </header>
+            <TransitionGroup
+              tag="ol"
+              name="pt-item"
+              class="pt-list"
             >
-              <span class="pt-truncate">{{ sessionName(item) }}</span>
-              <span class="pt-muted pt-small pt-truncate">{{ folderName(item.cwd) }} · {{ ago(item.lastActive) }} · {{ item.id.slice(0, 8) }}</span>
-            </button>
-          </div>
-        </div>
-
-        <div
-          v-if="view === 'settings'"
-          class="pt-body"
-        >
-          <label class="pt-setting">
-            <span>
-              <span>Delete comments when the session ends</span>
-              <span class="pt-muted pt-small">Comments and screenshots are removed when this Claude Code session closes.</span>
-            </span>
-            <input
-              type="checkbox"
-              class="pt-switch"
-              :checked="settings.deleteOnSessionEnd"
-              @change="setSetting('deleteOnSessionEnd', ($event.target as HTMLInputElement).checked)"
-            >
-          </label>
-          <label class="pt-setting">
-            <span>
-              <span>Start Claude when sending</span>
-              <span class="pt-muted pt-small">Claude starts reading as soon as you press Send.</span>
-            </span>
-            <input
-              type="checkbox"
-              class="pt-switch"
-              :checked="settings.wakeOnSend"
-              @change="setSetting('wakeOnSend', ($event.target as HTMLInputElement).checked)"
-            >
-          </label>
-          <label class="pt-setting">
-            <span>
-              <span>Take screenshots</span>
-              <span class="pt-muted pt-small">The element and the whole screen, saved next to each comment.</span>
-            </span>
-            <input
-              type="checkbox"
-              class="pt-switch"
-              :checked="settings.screenshots"
-              @change="setSetting('screenshots', ($event.target as HTMLInputElement).checked)"
-            >
-          </label>
-          <div class="pt-shortcuts">
-            <span class="pt-row"><span>Show or hide</span><span class="pt-key">{{ toggleLabel }}</span></span>
-            <span class="pt-row"><span>Comment on an element</span><span class="pt-key">{{ altClickLabel }}</span></span>
-            <span class="pt-row"><span>Start picking</span><span class="pt-key">C C</span></span>
-          </div>
-        </div>
-
-        <template v-else>
-          <div class="pt-tabs">
-            <button
-              type="button"
-              :class="{ 'pt-tab-on': scope === 'page' }"
-              @click="scope = 'page'"
-            >
-              This page
-            </button>
-            <button
-              type="button"
-              :class="{ 'pt-tab-on': scope === 'all' }"
-              @click="scope = 'all'"
-            >
-              All pages <span class="pt-muted">{{ comments.length }}</span>
-            </button>
-          </div>
-          <ol class="pt-body pt-list">
-            <li
-              v-for="comment in shownComments"
-              :key="comment.id"
-              :data-comment="comment.id"
-              class="pt-card"
-              :class="{ 'pt-card-active': activeId === comment.id, 'pt-card-done': comment.status === 'done' }"
-            >
-              <div class="pt-row pt-gap-8">
+              <li
+                v-for="(comment, index) in comments"
+                :key="comment.id"
+                :data-comment="comment.id"
+                class="pt-item"
+                :class="{ 'pt-item-active': activeId === comment.id, 'pt-item-done': comment.status === 'done' }"
+                :style="{ '--i': index }"
+              >
                 <button
                   type="button"
                   class="pt-number"
@@ -741,18 +636,36 @@ watch([visible, comments], () => nextTick(updatePins))
                 >
                   {{ numbered.get(comment.id) }}
                 </button>
-                <span
-                  class="pt-chip"
-                  :class="`pt-chip-${comment.status}`"
-                >{{ STATUS_LABEL[comment.status] }}</span>
-                <span
-                  v-if="scope === 'all'"
-                  class="pt-muted pt-small pt-truncate"
-                >{{ comment.path }}</span>
+                <div class="pt-item-body">
+                  <p class="pt-item-text">
+                    {{ comment.text }}
+                  </p>
+                  <p class="pt-item-meta">
+                    <span
+                      class="pt-status"
+                      :class="`pt-status-${comment.status}`"
+                    >{{ STATUS[comment.status] }}</span>
+                    <span class="pt-truncate">{{ comment.element.source ?? elementLabel(comment.element) }}</span>
+                  </p>
+                  <p
+                    v-if="comment.reply"
+                    class="pt-reply"
+                  >
+                    {{ comment.reply }}
+                  </p>
+                </div>
+                <img
+                  v-if="shotUrl(comment, 'element')"
+                  :src="shotUrl(comment, 'element')!"
+                  class="pt-thumb"
+                  alt=""
+                  title="Open the screenshot"
+                  @click="openShot(comment)"
+                >
                 <button
                   type="button"
-                  class="pt-icon pt-icon-small pt-push"
-                  title="Delete"
+                  class="pt-remove"
+                  title="Delete comment and screenshots"
                   @click="remove(comment)"
                 >
                   <svg
@@ -763,131 +676,188 @@ watch([visible, comments], () => nextTick(updatePins))
                     stroke="currentColor"
                     stroke-width="2"
                     stroke-linecap="round"
-                  ><path d="M5 7h14M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" /></svg>
+                  ><path d="M6 6l12 12M18 6 6 18" /></svg>
                 </button>
-              </div>
-              <p class="pt-text">
-                {{ comment.text }}
-              </p>
-              <div class="pt-meta">
-                <img
-                  v-if="shotUrl(comment, 'element')"
-                  :src="shotUrl(comment, 'element')!"
-                  class="pt-thumb"
-                  alt=""
-                  title="Open the full screenshot"
-                  @click="openShot(comment)"
-                >
-                <span class="pt-meta-text">
-                  <span class="pt-mono pt-truncate">{{ comment.element.components[0] ? `${comment.element.components[0]} › ${comment.element.tag}` : comment.element.tag }}</span>
-                  <span
-                    v-if="comment.element.source"
-                    class="pt-muted pt-mono pt-small pt-truncate"
-                  >{{ comment.element.source }}</span>
-                </span>
-              </div>
-              <p
-                v-if="comment.reply"
-                class="pt-reply"
-              >
-                <span class="pt-reply-name">Claude</span> {{ comment.reply }}
-              </p>
-            </li>
-            <li
-              v-if="!shownComments.length"
-              class="pt-empty"
-            >
-              <span>No comments {{ scope === 'page' ? 'on this page' : '' }} yet.</span>
-              <span class="pt-muted pt-small">Press Comment, or use {{ altClickLabel }} on anything.</span>
-            </li>
-          </ol>
-        </template>
+              </li>
+            </TransitionGroup>
+          </section>
+        </Transition>
 
-        <footer class="pt-footer">
+        <Transition name="pt-rise">
+          <section
+            v-if="menuOpen"
+            class="pt-menu"
+          >
+            <p class="pt-menu-title">
+              Send comments to
+            </p>
+            <button
+              v-for="item in sessions"
+              :key="item.id"
+              type="button"
+              class="pt-menu-item"
+              :class="{ 'pt-menu-item-on': item.id === sessionId }"
+              @click="selectSession(item.id)"
+            >
+              <span class="pt-truncate">{{ sessionName(item) }}</span>
+              <span class="pt-faint pt-truncate">{{ folderName(item.cwd) }} · {{ ago(item.lastActive) }}</span>
+            </button>
+            <p
+              v-if="!sessions.length"
+              class="pt-faint pt-menu-empty"
+            >
+              No Claude Code session with the Pintell plugin is running.
+            </p>
+            <label class="pt-setting">
+              <span>Delete comments when the session ends</span>
+              <input
+                type="checkbox"
+                class="pt-switch"
+                :checked="settings.deleteOnSessionEnd"
+                @change="setSetting('deleteOnSessionEnd', ($event.target as HTMLInputElement).checked)"
+              >
+            </label>
+            <label class="pt-setting">
+              <span>Take screenshots</span>
+              <input
+                type="checkbox"
+                class="pt-switch"
+                :checked="settings.screenshots"
+                @change="setSetting('screenshots', ($event.target as HTMLInputElement).checked)"
+              >
+            </label>
+            <p class="pt-shortcuts">
+              <span><kbd
+                v-for="key in toggleKeys"
+                :key="key"
+              >{{ key }}</kbd> show or hide</span>
+              <span><kbd
+                v-for="key in altClickKeys"
+                :key="key"
+              >{{ key }}</kbd> comment right away</span>
+            </p>
+          </section>
+        </Transition>
+
+        <Transition name="pt-rise">
+          <p
+            v-if="notice"
+            class="pt-notice"
+          >
+            {{ notice }}
+          </p>
+        </Transition>
+
+        <section
+          class="pt-dock"
+          :class="{ 'pt-dock-dragging': drag.active && drag.moved }"
+          @pointerdown="onDockDown"
+          @pointermove="onDockMove"
+          @pointerup="onDockUp"
+        >
+          <img
+            :src="pinImage"
+            alt=""
+            class="pt-mark"
+            :class="`pt-mark-${connected && session ? phase : 'off'}`"
+            draggable="false"
+          >
+          <div class="pt-copy">
+            <Transition
+              name="pt-swap"
+              mode="out-in"
+            >
+              <p
+                :key="title"
+                class="pt-title"
+              >
+                {{ title }}
+              </p>
+            </Transition>
+            <div class="pt-sub">
+              <Transition
+                name="pt-swap"
+                mode="out-in"
+              >
+                <span
+                  v-if="subtitle"
+                  :key="subtitle"
+                  class="pt-truncate"
+                >{{ subtitle }}</span>
+                <span
+                  v-else
+                  key="session"
+                  class="pt-sub-line"
+                >
+                  <button
+                    type="button"
+                    class="pt-session"
+                    :class="{ 'pt-session-on': menuOpen }"
+                    @click="menuOpen = !menuOpen"
+                  >
+                    Sending to {{ sessionName(session!) }}
+                  </button>
+                  <button
+                    v-if="!listOpen && comments.length"
+                    type="button"
+                    class="pt-session"
+                    @click="listOpen = true"
+                  >
+                    {{ comments.length }} {{ comments.length === 1 ? 'comment' : 'comments' }}
+                  </button>
+                </span>
+              </Transition>
+            </div>
+          </div>
+          <Transition
+            name="pt-swap"
+            mode="out-in"
+          >
+            <button
+              v-if="drafts.length"
+              key="send"
+              type="button"
+              class="pt-button pt-button-ink pt-cta"
+              :disabled="!session"
+              @click="send"
+            >
+              Send to Claude
+            </button>
+            <button
+              v-else-if="!picking && !draft"
+              key="select"
+              type="button"
+              class="pt-button pt-button-quiet pt-cta"
+              :disabled="!session"
+              @click="startPicking"
+            >
+              Select element
+            </button>
+            <span
+              v-else
+              key="esc"
+              class="pt-hint"
+            ><kbd>Esc</kbd> to pause</span>
+          </Transition>
           <button
             type="button"
-            class="pt-button pt-button-ghost"
-            :class="{ 'pt-button-on': picking }"
-            @click="picking ? stopPicking() : startPicking()"
+            class="pt-close"
+            :title="`Close · ${toggleKeys.join(' ')}`"
+            @click="close"
           >
             <svg
               viewBox="0 0 24 24"
-              width="16"
-              height="16"
+              width="14"
+              height="14"
               fill="none"
               stroke="currentColor"
               stroke-width="2"
               stroke-linecap="round"
-              stroke-linejoin="round"
-            ><path d="M12 5v14M5 12h14" /></svg>
-            {{ picking ? 'Picking…' : 'Comment' }}
+            ><path d="M6 6l12 12M18 6 6 18" /></svg>
           </button>
-          <div class="pt-row pt-gap-8">
-            <button
-              type="button"
-              class="pt-bolt"
-              :disabled="!session"
-              title="Tell Claude to read the comments now"
-              @click="wake"
-            >
-              <svg
-                viewBox="0 0 24 24"
-                width="16"
-                height="16"
-                fill="currentColor"
-              ><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z" /></svg>
-            </button>
-            <button
-              type="button"
-              class="pt-button pt-button-primary"
-              :disabled="!drafts.length || !session"
-              @click="sendAll"
-            >
-              Send {{ drafts.length || '' }} to Claude
-            </button>
-          </div>
-        </footer>
-      </section>
-
-      <button
-        type="button"
-        class="pt-launcher"
-        :class="{ 'pt-launcher-dragging': dragging.active && dragging.moved, 'pt-launcher-open': panelOpen }"
-        :style="launcherStyle"
-        title="Pintell"
-        @pointerdown="onLauncherDown"
-        @pointermove="onLauncherMove"
-        @pointerup="onLauncherUp"
-      >
-        <svg
-          viewBox="0 0 24 24"
-          width="20"
-          height="20"
-        ><path
-          d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7Z"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linejoin="round"
-        /><circle
-          cx="12"
-          cy="9"
-          r="2.5"
-          fill="currentColor"
-        /></svg>
-        <span
-          v-if="badge"
-          class="pt-badge"
-        >{{ badge }}</span>
-      </button>
-
-      <div
-        v-if="toast"
-        class="pt-toast"
-      >
-        {{ toast }}
+        </section>
       </div>
-    </template>
+    </Transition>
   </div>
 </template>
 
@@ -898,15 +868,20 @@ watch([visible, comments], () => nextTick(updatePins))
   inset: 0;
   z-index: 2147483000;
   pointer-events: none;
-  font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Inter, Roboto, sans-serif;
+  font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
   font-size: 14px;
-  line-height: 1.5;
-  color: #fff;
+  line-height: 20px;
+  color: #1a1a1a;
   -webkit-font-smoothing: antialiased;
+  font-feature-settings: 'tnum' 1;
 }
 
 * {
   box-sizing: border-box;
+}
+
+p {
+  margin: 0;
 }
 
 button {
@@ -923,49 +898,71 @@ button:disabled {
   opacity: 0.4;
 }
 
-.pt {
-  --on-accent: var(--bg);
-  --surface: rgba(255, 255, 255, 0.07);
-  --surface-hover: rgba(255, 255, 255, 0.12);
-  --muted: rgba(255, 255, 255, 0.56);
-  --ring: rgba(255, 255, 255, 0.12);
-  --glow: color-mix(in srgb, var(--accent) 45%, transparent);
-  --soft: color-mix(in srgb, var(--accent) 14%, transparent);
+kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  margin-right: 2px;
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font: 500 11px/1 'Helvetica Neue', Helvetica, Arial, sans-serif;
 }
 
-.pt-picker {
-  position: fixed;
-  inset: 0;
-  cursor: crosshair;
+.pt {
+  --ink: #1a1a1a;
+  --muted: #6e6e6e;
+  --faint: #a3a3a3;
+  --subtle: #f5f5f5;
+  --line: #efebe4;
+  --tint: color-mix(in srgb, var(--accent) 8%, transparent);
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --float: 0 1px 2px rgba(26, 26, 26, 0.04), 0 16px 48px -16px rgba(26, 26, 26, 0.24);
+}
+
+.pt-faint {
+  color: var(--faint);
+}
+
+.pt-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+
+.pt-truncate {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .pt-outline {
   position: fixed;
-  border: 2px solid var(--accent);
-  border-radius: 4px;
-  background: var(--soft);
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 0 24px var(--glow);
-  transition: all 60ms ease-out;
+  border: 1.5px solid var(--accent);
+  border-radius: 6px;
+  background: var(--tint);
+  transition: left 160ms var(--ease), top 160ms var(--ease), width 160ms var(--ease), height 160ms var(--ease);
 }
 
 .pt-outline-label {
   position: absolute;
-  left: -2px;
+  left: -1.5px;
   bottom: calc(100% + 8px);
   display: inline-flex;
   gap: 8px;
   padding: 4px 8px;
-  border-radius: 8px;
-  background: var(--bg);
-  color: #fff;
-  font: 500 12px/16px ui-monospace, SFMono-Regular, Menlo, monospace;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 16px;
   white-space: nowrap;
-  box-shadow: 0 0 0 1px var(--accent), 0 0 16px var(--glow);
-}
-
-.pt-outline-label em {
-  color: var(--muted);
-  font-style: normal;
+  box-shadow: var(--float);
 }
 
 .pt-outline-label-inside {
@@ -974,66 +971,57 @@ button:disabled {
   left: 8px;
 }
 
-.pt-hint {
-  position: fixed;
-  top: 16px;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 16px;
-  border-radius: 999px;
-  background: var(--bg);
-  font-weight: 500;
-  box-shadow: 0 0 0 1px var(--ring), 0 8px 32px rgba(0, 0, 0, 0.4);
-}
-
-.pt-key {
-  display: inline-flex;
-  align-items: center;
-  padding: 0 8px;
-  border-radius: 4px;
-  background: var(--surface-hover);
-  font: 500 12px/24px ui-monospace, SFMono-Regular, Menlo, monospace;
-  white-space: nowrap;
-}
-
 .pt-pin {
   position: fixed;
   pointer-events: auto;
+  width: 24px;
+  height: 56px;
+  translate: -48% -100%;
+  transform-origin: 48% 100%;
+  transition: scale 280ms var(--spring), filter 240ms var(--ease), opacity 240ms var(--ease);
+}
+
+.pt-pin-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 6px 4px rgba(26, 26, 26, 0.22));
+  user-select: none;
+}
+
+.pt-pin-number {
+  position: absolute;
+  top: 0;
+  left: 0;
   display: grid;
   place-items: center;
   width: 24px;
   height: 24px;
-  transform: translate(-50%, -50%);
-  border-radius: 999px;
-  background: var(--bg);
-  color: var(--accent);
-  font-size: 12px;
+  color: #fff;
+  font-size: 11px;
   font-weight: 700;
-  box-shadow: 0 0 0 2px var(--accent), 0 0 16px var(--glow);
-  transition: transform 120ms ease-out;
+  text-shadow: 0 1px 2px rgba(120, 10, 0, 0.6);
 }
 
 .pt-pin:hover,
 .pt-pin-active {
-  transform: translate(-50%, -50%) scale(1.2);
+  scale: 1.14;
 }
 
 .pt-pin-done {
-  color: #fff;
-  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.6);
-  opacity: 0.72;
+  filter: grayscale(1);
+  opacity: 0.56;
 }
 
 .pt-draft,
-.pt-panel,
+.pt-dock,
+.pt-list-card,
 .pt-menu,
-.pt-toast {
+.pt-notice {
   pointer-events: auto;
-  background: var(--bg);
-  box-shadow: 0 0 0 1px var(--ring), 0 24px 64px rgba(0, 0, 0, 0.5);
+  border: 1px solid var(--line);
+  background: var(--paper);
+  box-shadow: var(--float);
 }
 
 .pt-draft {
@@ -1043,8 +1031,7 @@ button:disabled {
   gap: 8px;
   width: 320px;
   padding: 16px;
-  border-radius: 16px;
-  box-shadow: 0 0 0 1px var(--accent), 0 0 32px var(--glow), 0 24px 64px rgba(0, 0, 0, 0.5);
+  border-radius: 20px;
 }
 
 .pt-draft-target {
@@ -1052,307 +1039,271 @@ button:disabled {
   align-items: center;
   gap: 8px;
   min-width: 0;
+  color: var(--muted);
   font-size: 12px;
 }
 
 .pt-dot {
   flex: none;
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
   border-radius: 999px;
   background: var(--accent);
-  box-shadow: 0 0 8px var(--accent);
 }
 
 textarea {
   width: 100%;
+  min-height: 72px;
   resize: none;
-  padding: 8px;
+  padding: 8px 0;
   border: 0;
-  border-radius: 8px;
   outline: none;
-  background: var(--surface);
-  color: #fff;
-  font: inherit;
-}
-
-textarea:focus {
-  box-shadow: 0 0 0 1px var(--accent);
+  background: transparent;
+  color: var(--ink);
+  font: 16px/24px 'Helvetica Neue', Helvetica, Arial, sans-serif;
 }
 
 textarea::placeholder {
-  color: var(--muted);
+  color: var(--faint);
 }
 
-.pt-warning {
-  margin: 0;
-  padding: 8px;
-  border-radius: 8px;
-  background: rgba(255, 196, 0, 0.12);
-  color: #ffd666;
-  font-size: 12px;
-}
-
-.pt-row {
+.pt-draft-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-width: 0;
+  gap: 16px;
 }
 
-.pt-gap-4 {
+.pt-button-keys {
+  margin-left: 8px;
+  color: rgba(255, 255, 255, 0.56);
+  font-size: 12px;
+}
+
+.pt-hint {
+  display: inline-flex;
+  align-items: center;
   gap: 4px;
-}
-
-.pt-gap-8 {
-  gap: 8px;
-  justify-content: flex-start;
-}
-
-.pt-push {
-  margin-left: auto;
-}
-
-.pt-muted {
-  color: var(--muted);
-}
-
-.pt-small {
+  color: var(--faint);
   font-size: 12px;
-}
-
-.pt-mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12px;
-}
-
-.pt-truncate {
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
-  min-width: 0;
 }
 
 .pt-button {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  justify-content: center;
   height: 32px;
   padding: 0 16px;
-  border-radius: 8px;
-  font-weight: 600;
+  border-radius: 999px;
+  font-weight: 500;
   white-space: nowrap;
-  transition: background 120ms, box-shadow 120ms;
+  transition: background 200ms var(--ease), scale 200ms var(--ease), box-shadow 200ms var(--ease);
 }
 
-.pt-button-ghost {
-  background: var(--surface);
+.pt-button:active:not(:disabled) {
+  scale: 0.96;
 }
 
-.pt-button-ghost:hover:not(:disabled),
-.pt-button-on {
-  background: var(--surface-hover);
-}
-
-.pt-button-primary {
-  background: var(--accent);
-  color: var(--on-accent);
-  box-shadow: 0 0 16px var(--glow);
-}
-
-.pt-button-primary:hover:not(:disabled) {
-  box-shadow: 0 0 24px var(--accent);
-}
-
-.pt-button-primary:disabled {
-  box-shadow: none;
-}
-
-.pt-panel {
-  position: fixed;
-  display: flex;
-  flex-direction: column;
-  width: 360px;
-  max-height: min(640px, calc(100vh - 96px));
-  border-radius: 16px;
-  overflow: hidden;
-}
-
-.pt-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 16px 16px 8px;
-}
-
-.pt-brand {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.pt-logo {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 8px;
-  background: var(--accent);
-  color: var(--on-accent);
-  box-shadow: 0 0 16px var(--glow);
-}
-
-.pt-title {
-  font-weight: 700;
-  font-size: 16px;
-}
-
-.pt-icon {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  color: var(--muted);
-}
-
-.pt-icon:hover,
-.pt-icon-on {
-  background: var(--surface);
+.pt-button-ink {
+  background: var(--ink);
   color: #fff;
 }
 
-.pt-icon-small {
-  width: 24px;
-  height: 24px;
+.pt-button-ink:hover:not(:disabled) {
+  box-shadow: 0 6px 16px -6px rgba(26, 26, 26, 0.5);
 }
 
-.pt-session {
-  position: relative;
-  padding: 0 16px 8px;
+.pt-button-quiet {
+  background: var(--subtle);
+  color: var(--ink);
 }
 
-.pt-session-button {
+.pt-button-quiet:hover:not(:disabled) {
+  background: #ededed;
+}
+
+.pt-stack {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 480px;
+  max-width: calc(100vw - 32px);
+}
+
+.pt-dock {
   display: flex;
   align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 8px;
-  border-radius: 12px;
-  background: var(--surface);
-  text-align: left;
+  gap: 16px;
+  padding: 16px 16px 16px 24px;
+  border-radius: 24px;
+  cursor: grab;
+  touch-action: none;
 }
 
-.pt-session-button:hover:not(:disabled) {
-  background: var(--surface-hover);
+.pt-dock-dragging {
+  cursor: grabbing;
 }
 
-.pt-session-text {
+.pt-mark {
+  flex: none;
+  width: 14px;
+  height: 34px;
+  transform-origin: 48% 100%;
+  filter: drop-shadow(0 3px 2px rgba(26, 26, 26, 0.18));
+  transition: filter 240ms var(--ease), opacity 240ms var(--ease);
+  user-select: none;
+}
+
+.pt-mark-picking,
+.pt-mark-working {
+  animation: pt-sway 2.4s var(--ease) infinite;
+}
+
+.pt-mark-off {
+  filter: grayscale(1);
+  opacity: 0.4;
+}
+
+.pt-copy {
   display: flex;
   flex: 1;
   flex-direction: column;
+  gap: 2px;
   min-width: 0;
 }
 
-.pt-status-dot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  margin: 0 4px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.3);
+.pt-title {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 20px;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.pt-status-dot-on {
-  background: var(--accent);
-  box-shadow: 0 0 8px var(--accent);
-}
-
-.pt-menu {
-  position: absolute;
-  z-index: 1;
-  left: 16px;
-  right: 16px;
-  top: calc(100% - 4px);
+.pt-sub {
   display: flex;
-  flex-direction: column;
+  align-items: center;
   gap: 4px;
-  max-height: 240px;
-  padding: 8px;
-  border-radius: 12px;
-  overflow-y: auto;
-}
-
-.pt-menu-item {
-  display: flex;
-  flex-direction: column;
-  padding: 8px;
-  border-radius: 8px;
-  text-align: left;
-}
-
-.pt-menu-item:hover {
-  background: var(--surface);
-}
-
-.pt-menu-item-on {
-  background: var(--soft);
-}
-
-.pt-tabs {
-  display: flex;
-  gap: 4px;
-  margin: 0 16px 8px;
-  padding: 4px;
-  border-radius: 12px;
-  background: var(--surface);
-}
-
-.pt-tabs button {
-  flex: 1;
-  height: 32px;
-  border-radius: 8px;
-  font-weight: 500;
+  min-width: 0;
   color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
 }
 
-.pt-tabs .pt-tab-on {
-  background: var(--surface-hover);
-  color: #fff;
+.pt-sub-line {
+  display: flex;
+  gap: 16px;
+  min-width: 0;
 }
 
-.pt-body {
-  flex: 1;
-  margin: 0;
-  padding: 0 16px 8px;
-  overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+.pt-session {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-underline-offset: 4px;
+  transition: color 200ms var(--ease), text-decoration-color 200ms var(--ease);
+}
+
+.pt-session:hover,
+.pt-session-on {
+  color: var(--ink);
+  text-decoration-color: var(--ink);
+}
+
+.pt-cta {
+  flex: none;
+}
+
+.pt-close,
+.pt-remove {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  color: var(--faint);
+  transition: background 200ms var(--ease), color 200ms var(--ease);
+}
+
+.pt-close:hover,
+.pt-remove:hover {
+  background: var(--subtle);
+  color: var(--ink);
+}
+
+.pt-list-card {
+  display: flex;
+  flex-direction: column;
+  max-height: min(50vh, 440px);
+  border-radius: 24px;
+  overflow: hidden;
+}
+
+.pt-list-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 24px 8px;
+  font-weight: 700;
+}
+
+.pt-link {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.pt-link:hover {
+  color: var(--ink);
 }
 
 .pt-list {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 4px;
+  margin: 0;
+  padding: 0 8px 8px;
+  overflow-y: auto;
   list-style: none;
+  scrollbar-width: thin;
 }
 
-.pt-card {
+.pt-item {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
+  align-items: flex-start;
+  gap: 16px;
   padding: 16px;
-  border-radius: 12px;
-  background: var(--surface);
-  transition: box-shadow 120ms;
+  border-radius: 16px;
+  transition: background 200ms var(--ease);
 }
 
-.pt-card-active {
-  box-shadow: 0 0 0 1px var(--accent), 0 0 16px var(--glow);
+.pt-item:hover,
+.pt-item-active {
+  background: var(--subtle);
 }
 
-.pt-card-done {
-  opacity: 0.6;
+.pt-item-done {
+  opacity: 0.56;
+}
+
+.pt-item .pt-remove {
+  opacity: 0;
+  margin: -4px -8px 0 -8px;
+}
+
+.pt-item:hover .pt-remove {
+  opacity: 1;
 }
 
 .pt-number {
@@ -1363,80 +1314,129 @@ textarea::placeholder {
   height: 24px;
   border-radius: 999px;
   background: var(--accent);
-  color: var(--on-accent);
+  color: #fff;
   font-size: 12px;
   font-weight: 700;
 }
 
-.pt-card-done .pt-number {
-  background: #fff;
+.pt-item-done .pt-number {
+  background: var(--subtle);
+  color: var(--muted);
 }
 
-.pt-chip {
-  padding: 0 8px;
-  border-radius: 999px;
-  background: var(--surface-hover);
-  font-size: 12px;
-  line-height: 24px;
-  white-space: nowrap;
+.pt-item-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
 }
 
-.pt-chip-sent,
-.pt-chip-seen {
-  background: var(--soft);
-  color: var(--accent);
-}
-
-.pt-text {
-  margin: 0;
+.pt-item-text {
   white-space: pre-wrap;
   word-break: break-word;
 }
 
-.pt-meta {
+.pt-item-meta {
   display: flex;
-  align-items: center;
   gap: 8px;
   min-width: 0;
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.pt-status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+}
+
+.pt-status::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--faint);
+}
+
+.pt-status-sent::before,
+.pt-status-seen::before {
+  background: var(--accent);
+}
+
+.pt-status-seen::before {
+  animation: pt-pulse 1.4s var(--ease) infinite;
+}
+
+.pt-status-done::before {
+  background: var(--ink);
+}
+
+.pt-reply {
+  margin-top: 4px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.pt-reply::before {
+  content: 'Claude  ';
+  color: var(--accent);
+  font-weight: 700;
+  white-space: pre;
 }
 
 .pt-thumb {
   flex: none;
-  width: 72px;
-  height: 48px;
+  width: 56px;
+  height: 40px;
   object-fit: contain;
+  border: 1px solid var(--line);
   border-radius: 8px;
   background: #fff;
   cursor: zoom-in;
 }
 
-.pt-meta-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.pt-reply {
-  margin: 0;
-  padding: 8px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.04);
-  white-space: pre-wrap;
-}
-
-.pt-reply-name {
-  color: var(--accent);
-  font-weight: 600;
-}
-
-.pt-empty {
+.pt-menu {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 24px 16px;
-  border-radius: 12px;
-  background: var(--surface);
-  text-align: center;
+  padding: 16px 8px 8px;
+  border-radius: 24px;
+}
+
+.pt-menu-title {
+  padding: 0 16px 8px;
+  font-weight: 700;
+}
+
+.pt-menu-item {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 16px;
+  border-radius: 16px;
+  text-align: left;
+  transition: background 200ms var(--ease);
+}
+
+.pt-menu-item:hover {
+  background: var(--subtle);
+}
+
+.pt-menu-item-on {
+  background: var(--subtle);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.pt-menu-empty {
+  padding: 8px 16px;
 }
 
 .pt-setting {
@@ -1444,138 +1444,208 @@ textarea::placeholder {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: 8px;
-  padding: 16px;
-  border-radius: 12px;
-  background: var(--surface);
+  margin-top: 4px;
+  padding: 8px 16px;
+  border-radius: 16px;
+  color: var(--muted);
   cursor: pointer;
 }
 
-.pt-setting > span {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+.pt-setting:hover {
+  background: var(--subtle);
 }
 
 .pt-switch {
   appearance: none;
   position: relative;
   flex: none;
-  width: 40px;
-  height: 24px;
+  width: 32px;
+  height: 20px;
   margin: 0;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.16);
+  background: #e4e4e4;
   cursor: pointer;
-  transition: background 120ms;
+  transition: background 240ms var(--ease);
 }
 
 .pt-switch::after {
   content: '';
   position: absolute;
-  top: 4px;
-  left: 4px;
+  top: 2px;
+  left: 2px;
   width: 16px;
   height: 16px;
   border-radius: 999px;
   background: #fff;
-  transition: transform 120ms;
+  box-shadow: 0 1px 2px rgba(26, 26, 26, 0.2);
+  transition: translate 280ms var(--spring);
 }
 
 .pt-switch:checked {
-  background: var(--accent);
-  box-shadow: 0 0 12px var(--glow);
+  background: var(--ink);
 }
 
 .pt-switch:checked::after {
-  transform: translateX(16px);
-  background: var(--bg);
+  translate: 12px 0;
 }
 
 .pt-shortcuts {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 16px;
-  border-radius: 12px;
-  background: var(--surface);
-}
-
-.pt-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 16px 16px;
-}
-
-.pt-bolt {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 999px;
-  color: var(--accent);
-  background: var(--soft);
-  transition: box-shadow 120ms;
-}
-
-.pt-bolt:hover:not(:disabled) {
-  box-shadow: 0 0 0 1px var(--accent), 0 0 16px var(--glow);
-}
-
-.pt-launcher {
-  position: fixed;
-  pointer-events: auto;
-  display: grid;
-  place-items: center;
-  width: 48px;
-  height: 48px;
-  border-radius: 999px;
-  background: var(--bg);
-  color: #fff;
-  box-shadow: 0 0 0 1px var(--ring), 0 8px 24px rgba(0, 0, 0, 0.4);
-  cursor: grab;
-  touch-action: none;
-  transition: box-shadow 160ms, color 160ms;
-}
-
-.pt-launcher:hover,
-.pt-launcher-open {
-  color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent), 0 0 24px var(--glow), 0 8px 24px rgba(0, 0, 0, 0.4);
-}
-
-.pt-launcher-dragging {
-  cursor: grabbing;
-  transition: none;
-}
-
-.pt-badge {
-  position: absolute;
-  top: -4px;
-  right: -4px;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 4px;
-  border-radius: 999px;
-  background: var(--accent);
-  color: var(--on-accent);
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 8px 16px 8px;
+  color: var(--faint);
   font-size: 12px;
-  font-weight: 700;
-  line-height: 20px;
-  text-align: center;
-  box-shadow: 0 0 0 2px var(--bg);
 }
 
-.pt-toast {
-  position: fixed;
-  left: 50%;
-  bottom: 24px;
-  transform: translateX(-50%);
-  max-width: 400px;
+.pt-notice {
   padding: 8px 16px;
-  border-radius: 12px;
-  box-shadow: 0 0 0 1px var(--accent), 0 0 24px var(--glow), 0 24px 64px rgba(0, 0, 0, 0.5);
+  border-radius: 16px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+@keyframes pt-sway {
+  0%,
+  100% {
+    rotate: 0deg;
+  }
+  30% {
+    rotate: -8deg;
+  }
+  60% {
+    rotate: 5deg;
+  }
+}
+
+@keyframes pt-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+.pt-fade-enter-active,
+.pt-fade-leave-active {
+  transition: opacity 160ms var(--ease);
+}
+
+.pt-fade-enter-from,
+.pt-fade-leave-to {
+  opacity: 0;
+}
+
+.pt-rise-enter-active {
+  transition: opacity 420ms var(--ease), translate 520ms var(--ease), scale 520ms var(--ease), filter 420ms var(--ease);
+}
+
+.pt-rise-leave-active {
+  transition: opacity 200ms var(--ease), translate 240ms var(--ease), scale 240ms var(--ease), filter 200ms var(--ease);
+}
+
+.pt-rise-enter-from,
+.pt-rise-leave-to {
+  opacity: 0;
+  translate: 0 16px;
+  scale: 0.96;
+  filter: blur(8px);
+}
+
+.pt-pop-in-enter-active {
+  transition: opacity 240ms var(--ease), scale 420ms var(--spring), filter 240ms var(--ease);
+}
+
+.pt-pop-in-leave-active {
+  transition: opacity 160ms var(--ease), scale 160ms var(--ease), filter 160ms var(--ease);
+}
+
+.pt-pop-in-enter-from,
+.pt-pop-in-leave-to {
+  opacity: 0;
+  scale: 0.9;
+  filter: blur(6px);
+}
+
+.pt-pop-enter-active {
+  animation: pt-stick 560ms var(--ease) both;
+}
+
+.pt-pop-leave-active {
+  transition: opacity 200ms var(--ease), scale 200ms var(--ease), translate 200ms var(--ease);
+}
+
+.pt-pop-leave-to {
+  opacity: 0;
+  scale: 0.6;
+}
+
+@keyframes pt-stick {
+  0% {
+    opacity: 0;
+    transform: translateY(-24px) rotate(-14deg);
+  }
+  55% {
+    opacity: 1;
+    transform: translateY(2px) rotate(3deg);
+  }
+  78% {
+    transform: translateY(-1px) rotate(-1deg);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+.pt-swap-enter-active,
+.pt-swap-leave-active {
+  transition: opacity 200ms var(--ease), translate 280ms var(--ease), filter 200ms var(--ease);
+}
+
+.pt-swap-enter-from {
+  opacity: 0;
+  translate: 0 6px;
+  filter: blur(4px);
+}
+
+.pt-swap-leave-to {
+  opacity: 0;
+  translate: 0 -6px;
+  filter: blur(4px);
+}
+
+.pt-item-enter-active {
+  transition: opacity 360ms var(--ease), translate 480ms var(--ease), filter 360ms var(--ease);
+  transition-delay: calc(var(--i, 0) * 40ms);
+}
+
+.pt-item-leave-active {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  transition: opacity 200ms var(--ease), scale 200ms var(--ease);
+}
+
+.pt-item-move {
+  transition: transform 420ms var(--ease);
+}
+
+.pt-item-enter-from {
+  opacity: 0;
+  translate: 0 12px;
+  filter: blur(6px);
+}
+
+.pt-item-leave-to {
+  opacity: 0;
+  scale: 0.96;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition-duration: 1ms !important;
+    transition-delay: 0ms !important;
+  }
 }
 </style>

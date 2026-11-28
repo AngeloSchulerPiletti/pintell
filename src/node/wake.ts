@@ -1,12 +1,22 @@
+import type { PintellComment } from '../shared/types'
 import type { SessionRecord } from './registry'
 import net from 'node:net'
 
-export function wakeText(count: number) {
-  const what = count === 1 ? '1 comment' : `${count} comments`
+/**
+ * Builds the message that starts Claude's turn: what the user asked, where, and what to do next.
+ */
+export function wakeText(comments: PintellComment[]) {
+  const count = Math.max(comments.length, 1)
+  const lines = comments.slice(0, 12).map((comment, index) => {
+    const where = comment.element.source ?? comment.element.components[0] ?? comment.element.tag
+    const text = comment.text.replace(/\s+/g, ' ').slice(0, 200)
+    return `${index + 1}. "${text}" on ${where} (${comment.path})`
+  })
   return [
-    `Pintell: the user just sent ${what} from their running app in the browser and wants you to work on them now.`,
-    'Call the pintell_get_comments tool, look at each comment\'s screenshots with Read, make the change in the source file it points to, then call pintell_resolve with a one-sentence reply.',
-  ].join(' ')
+    `Pintell: the user pinned ${count === 1 ? '1 comment' : `${count} comments`} on their running app in the browser and wants you to work on them now.`,
+    ...lines,
+    'Call pintell_get_comments for the full details and screenshots, look at the screenshots with Read, make each change in the source file, then call pintell_resolve with a one-sentence reply for each.',
+  ].join('\n')
 }
 
 /**

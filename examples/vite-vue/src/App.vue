@@ -6,7 +6,7 @@ import PlanCard from './PlanCard.vue'
   <main>
     <header>
       <h1>Pricing</h1>
-      <p>Press ⌘⇧. to open Pintell, or ⌥ + click anything.</p>
+      <p>Press ⌘ C F to open Pintell, or ⌥ + click anything.</p>
     </header>
     <section class="grid">
       <PlanCard name="Starter" price="$0" />

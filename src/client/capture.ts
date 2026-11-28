@@ -7,6 +7,7 @@ export interface Shots {
 
 const PADDING = 24
 const AUTO_HEIGHT = 'data-pintell-auto-height'
+const SCROLLED = 'data-pintell-scroll'
 
 function px(value: string) {
   return Number.parseFloat(value) || 0
@@ -47,7 +48,28 @@ function markAutoHeights(host: Element) {
       marked.push(element)
     }
   }
-  return () => marked.forEach(element => element.removeAttribute(AUTO_HEIGHT))
+  for (const element of document.body.querySelectorAll('*')) {
+    if (element === host || (!element.scrollTop && !element.scrollLeft))
+      continue
+    element.setAttribute(SCROLLED, `${element.scrollLeft} ${element.scrollTop}`)
+    marked.push(element)
+  }
+  return () => marked.forEach((element) => {
+    element.removeAttribute(AUTO_HEIGHT)
+    element.removeAttribute(SCROLLED)
+  })
+}
+
+function applyScroll(clone: Node) {
+  if (!(clone instanceof Element))
+    return
+  for (const element of clone.querySelectorAll(`[${SCROLLED}]`)) {
+    const [left, top] = (element.getAttribute(SCROLLED) ?? '0 0').split(' ').map(Number)
+    element.removeAttribute(SCROLLED)
+    ;(element as HTMLElement).style.overflow = 'hidden'
+    for (const child of element.children)
+      (child as HTMLElement).style.translate = `${-left}px ${-top}px`
+  }
 }
 
 /**
@@ -60,6 +82,7 @@ export async function captureShots(element: Element, host: Element, accent: stri
   const background = getComputedStyle(document.body).backgroundColor
   const unmark = markAutoHeights(host)
   const page = await domToCanvas(document.documentElement, {
+    onCloneNode: applyScroll,
     onCloneEachNode: (cloned) => {
       if (cloned instanceof Element && cloned.hasAttribute(AUTO_HEIGHT)) {
         const style = (cloned as HTMLElement).style
