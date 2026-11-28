@@ -9,15 +9,19 @@ Comment on your running app in the browser. Claude reads it in your terminal and
 Open [Claude Code](https://claude.com/claude-code) in your project and paste this:
 
 ```text
-Install Pintell (github.com/BrunaFusiger/pintell) in this project, so I can comment on my app in the browser and send the comments to you.
+Install Pintell (github.com/BrunaFusiger/pintell) in this project,
+so I can comment on my app in the browser and send it to you.
 
 1. Run: claude plugin marketplace add BrunaFusiger/pintell
 2. Run: claude plugin install pintell@pintell --scope project
-3. Add the "pintell" npm package as a dev dependency, with this project's package manager.
+3. Add the "pintell" npm package as a dev dependency,
+   with this project's package manager.
 4. Connect it to the app:
    - Nuxt: add 'pintell/nuxt' to modules in nuxt.config.
-   - Vite (Vue, React, Svelte...): add pintell() from 'pintell/vite' to plugins in vite.config.
-   - Next.js: render <Pintell /> from 'pintell/react' in a client component in the root layout, and put the output of `npx pintell token` in .env.local as NEXT_PUBLIC_PINTELL_TOKEN.
+   - Vite: add pintell() from 'pintell/vite' to plugins.
+   - Next.js: render <Pintell /> from 'pintell/react' in a client
+     component in the root layout, and put the output of
+     `npx pintell token` in .env.local as NEXT_PUBLIC_PINTELL_TOKEN.
 5. Tell me in two lines what to restart and how to open it.
 ```
 
@@ -25,12 +29,12 @@ Install Pintell (github.com/BrunaFusiger/pintell) in this project, so I can comm
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/readme/step-1.png" alt="Press ⌘ C F and click anything"><br><b>1.</b> Press ⌘ C F and click anything</td>
-    <td width="50%"><img src="docs/readme/step-2.png" alt="Say what should change"><br><b>2.</b> Say what should change</td>
+    <td width="50%"><img src="docs/readme/steps/select.png" alt="Press ⌘ C F and click anything"><br><b>1.</b> Press ⌘ C F and click anything</td>
+    <td width="50%"><img src="docs/readme/steps/write.png" alt="Say what should change"><br><b>2.</b> Say what should change</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/readme/step-3.png" alt="Send it to Claude"><br><b>3.</b> Add a few, then send them to Claude</td>
-    <td width="50%"><img src="docs/readme/step-4.png" alt="Claude changes the code and replies"><br><b>4.</b> Claude changes the code and replies</td>
+    <td width="50%"><img src="docs/readme/steps/send.png" alt="Send it to Claude"><br><b>3.</b> Add a few, then send them to Claude</td>
+    <td width="50%"><img src="docs/readme/steps/reply.png" alt="Claude changes the code and replies"><br><b>4.</b> Claude changes the code and replies</td>
   </tr>
 </table>
 

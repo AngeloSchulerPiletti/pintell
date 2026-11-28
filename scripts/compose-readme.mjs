@@ -84,10 +84,10 @@ async function step(name, file, { focus, extra, pad, ratio, windowWidth, top, do
 }
 
 const steps = [
-  await step('step-1.png', '1-select.png', { focus: rects['1-select'].focus, pad: 56, ratio: 1.9, windowWidth: 1060, top: 72, dock: rects['1-select'].dock }),
-  await step('step-2.png', '2-write.png', { focus: rects['2-write'].focus, extra: rects['2-write'].target, pad: 40, ratio: 1.6, windowWidth: 960, top: 56, dock: rects['2-write'].dock, minTop: 98 }),
-  await step('step-3.png', '3-ready.png', { focus: rects['3-ready'].focus, pad: 40, ratio: 1.45, windowWidth: 1080, top: 72 }),
-  await step('step-4.png', '4-done.png', { focus: rects['4-done'].focus, pad: 40, ratio: 1.25, windowWidth: 1000, top: 48 }),
+  await step('steps/select.png', '1-select.png', { focus: rects['1-select'].focus, pad: 56, ratio: 1.9, windowWidth: 1060, top: 72, dock: rects['1-select'].dock }),
+  await step('steps/write.png', '2-write.png', { focus: rects['2-write'].focus, extra: rects['2-write'].target, pad: 40, ratio: 1.6, windowWidth: 960, top: 56, dock: rects['2-write'].dock, minTop: 98 }),
+  await step('steps/send.png', '3-ready.png', { focus: rects['3-ready'].focus, pad: 40, ratio: 1.45, windowWidth: 1080, top: 72 }),
+  await step('steps/reply.png', '4-done.png', { focus: rects['4-done'].focus, pad: 40, ratio: 1.25, windowWidth: 1000, top: 48 }),
 ]
 
 const coverBar = readFileSync(join(raw, 'cover-bar.png'))
