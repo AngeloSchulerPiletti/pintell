@@ -94,6 +94,7 @@ watch(stackEl, applyDock, { flush: 'post' })
 
 const session = computed(() => sessions.value.find(item => item.id === sessionId.value) ?? null)
 const drafts = computed(() => comments.value.filter(comment => comment.status === 'draft'))
+const newestFirst = computed(() => [...comments.value].reverse())
 const numbered = computed(() => new Map(comments.value.map((comment, index) => [comment.id, index + 1])))
 const slotEl = ref<HTMLElement>()
 const slotSize = ref<{ w: number, h: number } | null>(null)
@@ -892,7 +893,7 @@ onBeforeUnmount(() => slotObserver?.disconnect())
               class="pt-list"
             >
               <li
-                v-for="(comment, index) in comments"
+                v-for="(comment, index) in newestFirst"
                 :key="comment.id"
                 :data-comment="comment.id"
                 class="pt-item"
