@@ -95,6 +95,26 @@ watch(stackEl, applyDock, { flush: 'post' })
 const session = computed(() => sessions.value.find(item => item.id === sessionId.value) ?? null)
 const drafts = computed(() => comments.value.filter(comment => comment.status === 'draft'))
 const numbered = computed(() => new Map(comments.value.map((comment, index) => [comment.id, index + 1])))
+const slotEl = ref<HTMLElement>()
+const slotSize = ref<{ w: number, h: number } | null>(null)
+const slotReady = ref(false)
+let slotObserver: ResizeObserver | null = null
+
+function measureSlot() {
+  const panel = slotEl.value?.querySelector<HTMLElement>(`[data-panel="${topPanel.value}"]`)
+  if (!panel)
+    return
+  const read = () => {
+    slotSize.value = { w: panel.offsetWidth, h: panel.offsetHeight }
+  }
+  read()
+  slotObserver?.disconnect()
+  slotObserver = new ResizeObserver(read)
+  slotObserver.observe(panel)
+  if (!slotReady.value)
+    requestAnimationFrame(() => (slotReady.value = true))
+}
+
 const topPanel = computed(() => {
   if (menuOpen.value)
     return 'menu'
@@ -609,6 +629,20 @@ onBeforeUnmount(() => {
 })
 
 watch([visible, comments], () => nextTick(updatePins))
+
+watch(topPanel, value => nextTick(() => {
+  if (value)
+    measureSlot()
+  else {
+    slotObserver?.disconnect()
+    slotSize.value = null
+    slotReady.value = false
+  }
+}), { flush: 'post' })
+
+watch(slotEl, element => element && nextTick(measureSlot))
+
+onBeforeUnmount(() => slotObserver?.disconnect())
 </script>
 
 <template>
@@ -721,15 +755,25 @@ watch([visible, comments], () => nextTick(updatePins))
         class="pt-stack"
         :class="{ 'pt-stack-hidden': stackHidden }"
       >
-        <Transition
-          name="pt-panel"
-          mode="out-in"
-        >
+        <Transition name="pt-rise">
+          <div
+            v-if="topPanel"
+            ref="slotEl"
+            class="pt-slot"
+            :class="{ 'pt-slot-pill': topPanel === 'reopen', 'pt-slot-ready': slotReady }"
+            :style="slotSize ? { width: `${slotSize.w}px`, height: `${slotSize.h}px` } : undefined"
+          >
+            <Transition
+              name="pt-morph"
+              @after-enter="measureSlot"
+              @enter="measureSlot"
+            >
           <button
             v-if="topPanel === 'reopen'"
             key="reopen"
             type="button"
             class="pt-reopen"
+            data-panel="reopen"
             title="Show comments"
             @click="listOpen = true"
           >
@@ -742,7 +786,8 @@ watch([visible, comments], () => nextTick(updatePins))
           <section
             v-else-if="topPanel === 'list'"
             key="list"
-            class="pt-list-card"
+            class="pt-list-card pt-wide"
+            data-panel="list"
           >
             <header class="pt-list-header">
               <span>Comments <span class="pt-faint">{{ comments.length }}</span></span>
@@ -823,7 +868,8 @@ watch([visible, comments], () => nextTick(updatePins))
           <section
             v-else-if="topPanel === 'menu'"
             key="menu"
-            class="pt-menu"
+            class="pt-menu pt-wide"
+            data-panel="menu"
           >
             <p class="pt-menu-title">
               Send comments to
@@ -867,7 +913,8 @@ watch([visible, comments], () => nextTick(updatePins))
           <section
             v-else-if="topPanel === 'settings'"
             key="settings"
-            class="pt-menu"
+            class="pt-menu pt-wide"
+            data-panel="settings"
           >
             <p class="pt-menu-title">
               Settings
@@ -925,6 +972,8 @@ watch([visible, comments], () => nextTick(updatePins))
               >{{ key }}</kbd> comment right away</span>
             </p>
           </section>
+            </Transition>
+          </div>
         </Transition>
 
         <Transition name="pt-rise">
@@ -1271,8 +1320,7 @@ kbd {
 
 .pt-draft,
 .pt-dock,
-.pt-list-card,
-.pt-menu,
+.pt-slot,
 .pt-notice {
   pointer-events: auto;
   border: 1px solid var(--line);
@@ -1487,29 +1535,20 @@ textarea::placeholder {
 }
 
 .pt-reopen {
-  align-self: flex-end;
   pointer-events: auto;
   display: flex;
   align-items: center;
   gap: 8px;
   height: 40px;
   padding: 0 16px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--paper);
-  box-shadow: var(--float);
   font-weight: 500;
+  white-space: nowrap;
   user-select: none;
   -webkit-user-select: none;
-  transition: box-shadow 200ms var(--ease), scale 200ms var(--ease);
 }
 
 .pt-reopen:hover {
-  box-shadow: 0 1px 2px rgba(26, 26, 26, 0.04), 0 20px 48px -16px rgba(26, 26, 26, 0.32);
-}
-
-.pt-reopen:active {
-  scale: 0.97;
+  background: var(--subtle);
 }
 
 .pt-reopen-replies {
@@ -1627,12 +1666,46 @@ textarea::placeholder {
   color: var(--ink);
 }
 
+.pt-slot {
+  position: relative;
+  align-self: flex-end;
+  border-radius: 24px;
+  overflow: hidden;
+}
+
+.pt-slot-ready {
+  transition: width 460ms var(--ease), height 460ms var(--ease), border-radius 460ms var(--ease), opacity 360ms var(--ease), translate 520ms var(--ease), scale 520ms var(--ease), filter 360ms var(--ease);
+}
+
+.pt-slot-pill {
+  border-radius: 20px;
+}
+
+.pt-wide {
+  width: min(560px, calc(100vw - 32px));
+}
+
 .pt-list-card {
   display: flex;
   flex-direction: column;
   max-height: min(50vh, 440px);
-  border-radius: 24px;
-  overflow: hidden;
+}
+
+.pt-morph-enter-active {
+  transition: opacity 260ms var(--ease) 120ms, filter 260ms var(--ease) 120ms;
+}
+
+.pt-morph-leave-active {
+  position: absolute;
+  top: 0;
+  right: 0;
+  transition: opacity 160ms var(--ease), filter 160ms var(--ease);
+}
+
+.pt-morph-enter-from,
+.pt-morph-leave-to {
+  opacity: 0;
+  filter: blur(4px);
 }
 
 .pt-list-header {
@@ -1795,7 +1868,6 @@ textarea::placeholder {
   flex-direction: column;
   gap: 4px;
   padding: 16px 8px 8px;
-  border-radius: 24px;
 }
 
 .pt-menu-title {
@@ -1848,26 +1920,6 @@ textarea::placeholder {
   right: 16px;
   translate: 0 -50%;
   color: var(--ink);
-}
-
-.pt-panel-enter-active {
-  transition: opacity 280ms var(--ease), translate 360ms var(--ease), filter 280ms var(--ease);
-}
-
-.pt-panel-leave-active {
-  transition: opacity 140ms var(--ease), translate 160ms var(--ease), filter 140ms var(--ease);
-}
-
-.pt-panel-enter-from {
-  opacity: 0;
-  translate: 0 12px;
-  filter: blur(6px);
-}
-
-.pt-panel-leave-to {
-  opacity: 0;
-  translate: 0 8px;
-  filter: blur(4px);
 }
 
 .pt-menu-empty {
