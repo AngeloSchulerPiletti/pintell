@@ -18,12 +18,16 @@ That's it. Restart Claude Code and your dev server when Claude says so, open you
 
 ## How you use it
 
-| | |
-|---|---|
-| ![Press ⌘ C F and click anything](docs/readme/step-1.png) | ![Say what should change](docs/readme/step-2.png) |
-| **1.** Press ⌘ C F and click anything | **2.** Say what should change |
-| ![Send it to Claude](docs/readme/step-3.png) | ![Claude changes the code and replies](docs/readme/step-4.png) |
-| **3.** Add a few, then send them to Claude | **4.** Claude changes the code and replies |
+<table>
+  <tr>
+    <td width="50%"><img src="docs/readme/step-1.png" alt="Press ⌘ C F and click anything"><br><b>1.</b> Press ⌘ C F and click anything</td>
+    <td width="50%"><img src="docs/readme/step-2.png" alt="Say what should change"><br><b>2.</b> Say what should change</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/readme/step-3.png" alt="Send it to Claude"><br><b>3.</b> Add a few, then send them to Claude</td>
+    <td width="50%"><img src="docs/readme/step-4.png" alt="Claude changes the code and replies"><br><b>4.</b> Claude changes the code and replies</td>
+  </tr>
+</table>
 
 ## How it works
 
