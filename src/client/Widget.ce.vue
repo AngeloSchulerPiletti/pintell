@@ -95,6 +95,15 @@ watch(stackEl, applyDock, { flush: 'post' })
 const session = computed(() => sessions.value.find(item => item.id === sessionId.value) ?? null)
 const drafts = computed(() => comments.value.filter(comment => comment.status === 'draft'))
 const numbered = computed(() => new Map(comments.value.map((comment, index) => [comment.id, index + 1])))
+const topPanel = computed(() => {
+  if (menuOpen.value)
+    return 'menu'
+  if (settingsOpen.value)
+    return 'settings'
+  if (!comments.value.length)
+    return null
+  return listOpen.value ? 'list' : 'reopen'
+})
 const repliesCount = computed(() => comments.value.filter(comment => comment.reply).length)
 const pending = computed(() => comments.value.filter(comment => comment.status === 'sent' || comment.status === 'seen'))
 
@@ -293,10 +302,12 @@ function close() {
 }
 
 function toggle() {
-  if (visible.value)
-    close()
-  else
+  if (!visible.value)
     open()
+  else if (!picking.value && !draft.value)
+    startPicking()
+  else
+    close()
 }
 
 watch(visible, value => sessionStorage.setItem('pintell:visible', value ? '1' : '0'))
@@ -710,9 +721,13 @@ watch([visible, comments], () => nextTick(updatePins))
         class="pt-stack"
         :class="{ 'pt-stack-hidden': stackHidden }"
       >
-        <Transition name="pt-rise">
+        <Transition
+          name="pt-panel"
+          mode="out-in"
+        >
           <button
-            v-if="comments.length && !listOpen && !menuOpen && !settingsOpen"
+            v-if="topPanel === 'reopen'"
+            key="reopen"
             type="button"
             class="pt-reopen"
             title="Show comments"
@@ -724,11 +739,9 @@ watch([visible, comments], () => nextTick(updatePins))
               class="pt-reopen-replies"
             >{{ repliesCount }} {{ repliesCount === 1 ? 'reply' : 'replies' }}</span>
           </button>
-        </Transition>
-
-        <Transition name="pt-rise">
           <section
-            v-if="comments.length && listOpen && !menuOpen && !settingsOpen"
+            v-else-if="topPanel === 'list'"
+            key="list"
             class="pt-list-card"
           >
             <header class="pt-list-header">
@@ -807,11 +820,9 @@ watch([visible, comments], () => nextTick(updatePins))
               </li>
             </TransitionGroup>
           </section>
-        </Transition>
-
-        <Transition name="pt-rise">
           <section
-            v-if="menuOpen"
+            v-else-if="topPanel === 'menu'"
+            key="menu"
             class="pt-menu"
           >
             <p class="pt-menu-title">
@@ -833,6 +844,18 @@ watch([visible, comments], () => nextTick(updatePins))
                 >Starts right away</span>
               </span>
               <span class="pt-faint pt-truncate">{{ folderName(item.cwd) }} · started {{ clock(item.startedAt) }} · active {{ ago(item.lastActive) }} · {{ item.id.slice(0, 8) }}</span>
+              <svg
+                v-if="item.id === sessionId"
+                class="pt-menu-check"
+                viewBox="0 0 24 24"
+                width="16"
+                height="16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              ><path d="m5 12 5 5L20 7" /></svg>
             </button>
             <p
               v-if="!sessions.length"
@@ -841,11 +864,9 @@ watch([visible, comments], () => nextTick(updatePins))
               No Claude Code session with the Pintell plugin is running.
             </p>
           </section>
-        </Transition>
-
-        <Transition name="pt-rise">
           <section
-            v-if="settingsOpen"
+            v-else-if="topPanel === 'settings'"
+            key="settings"
             class="pt-menu"
           >
             <p class="pt-menu-title">
@@ -994,11 +1015,22 @@ watch([visible, comments], () => nextTick(updatePins))
                 >
                   <button
                     type="button"
-                    class="pt-session"
-                    :class="{ 'pt-session-on': menuOpen }"
+                    class="pt-select"
+                    :class="{ 'pt-select-on': menuOpen }"
+                    title="Choose the Claude Code session"
                     @click="toggleMenu"
                   >
-                    Sending to {{ sessionName(session!) }}
+                    <span class="pt-truncate">{{ sessionName(session!) }}</span>
+                    <svg
+                      viewBox="0 0 24 24"
+                      width="12"
+                      height="12"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.25"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    ><path d="m7 10 5 5 5-5" /></svg>
                   </button>
 
                 </span>
@@ -1543,21 +1575,33 @@ textarea::placeholder {
   min-width: 0;
 }
 
-.pt-session {
+.pt-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  height: 24px;
+  margin-left: -8px;
+  padding: 0 8px;
+  border-radius: 8px;
   color: var(--muted);
-  text-decoration: underline;
-  text-decoration-color: var(--line);
-  text-underline-offset: 4px;
-  transition: color 200ms var(--ease), text-decoration-color 200ms var(--ease);
+  font-size: 13px;
+  transition: background 200ms var(--ease), color 200ms var(--ease);
 }
 
-.pt-session:hover,
-.pt-session-on {
+.pt-select svg {
+  flex: none;
+  transition: rotate 240ms var(--ease);
+}
+
+.pt-select:hover,
+.pt-select-on {
+  background: var(--subtle);
   color: var(--ink);
-  text-decoration-color: var(--ink);
+}
+
+.pt-select-on svg {
+  rotate: 180deg;
 }
 
 .pt-cta {
@@ -1791,7 +1835,39 @@ textarea::placeholder {
 
 .pt-menu-item-on {
   background: var(--subtle);
-  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.pt-menu-item {
+  position: relative;
+  padding-right: 40px;
+}
+
+.pt-menu-check {
+  position: absolute;
+  top: 50%;
+  right: 16px;
+  translate: 0 -50%;
+  color: var(--ink);
+}
+
+.pt-panel-enter-active {
+  transition: opacity 280ms var(--ease), translate 360ms var(--ease), filter 280ms var(--ease);
+}
+
+.pt-panel-leave-active {
+  transition: opacity 140ms var(--ease), translate 160ms var(--ease), filter 140ms var(--ease);
+}
+
+.pt-panel-enter-from {
+  opacity: 0;
+  translate: 0 12px;
+  filter: blur(6px);
+}
+
+.pt-panel-leave-to {
+  opacity: 0;
+  translate: 0 8px;
+  filter: blur(4px);
 }
 
 .pt-menu-empty {

@@ -50,7 +50,7 @@ try {
   })
   console.log('before', JSON.stringify(await rects()))
   await shot('1-before')
-  const dock = await page.evaluate(() => { const b = document.querySelector('pintell-widget').shadowRoot.querySelector('.pt-copy').getBoundingClientRect(); return { x: b.x + 20, y: b.y + b.height / 2 } })
+  const dock = await page.evaluate(() => { const b = document.querySelector('pintell-widget').shadowRoot.querySelector('.pt-grip').getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 } })
   await page.mouse.move(dock.x, dock.y)
   await page.mouse.down()
   for (let i = 1; i <= 20; i++) { await page.mouse.move(dock.x - i * 20, dock.y - i * 15); await wait(16) }
@@ -61,8 +61,6 @@ try {
   console.log('after', JSON.stringify(await rects()))
   await shot('3-after')
   const near = await (await page.$('.feature:nth-child(1)')).boundingBox()
-  await page.keyboard.down('Meta'); await page.keyboard.press('KeyC'); await page.keyboard.press('KeyF'); await page.keyboard.up('Meta')
-  await wait(300)
   await page.keyboard.down('Meta'); await page.keyboard.press('KeyC'); await page.keyboard.press('KeyF'); await page.keyboard.up('Meta')
   await wait(700)
   await page.mouse.click(near.x + near.width / 2, near.y + near.height - 20)
