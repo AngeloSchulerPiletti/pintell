@@ -51,6 +51,31 @@ see Claude's reply            ◀──   live over WebSocket               ◀�
 - The **Claude Code plugin** registers each session, gives Claude the `pintell_*` tools and a skill, and cleans up when the session ends.
 - The **bridge** is a tiny local server that connects the two. It starts by itself and stops after 10 idle minutes.
 
+## What gets installed
+
+Pintell has two parts, and it needs both:
+
+- **The Claude Code plugin**, from GitHub: a skill that tells Claude how Pintell works, four tools (`pintell_open`, `pintell_get_comments`, `pintell_reply`, `pintell_resolve`) and three hooks.
+- **The `pintell` npm package**, in your app: the panel and pins you see in the browser, and the connectors for Vite, Nuxt, React and Vue.
+
+Hooks run on your computer by themselves:
+
+- **When a session starts**: registers the session in `~/.pintell`, adds `.pintell/` to `.git/info/exclude`, cleans up after closed sessions and starts the bridge.
+- **When you send a message**: notes that the session is active, keeps its title or the first 60 characters of a message as the name shown in the widget, and tells Claude if comments are waiting.
+- **When a session ends**: keeps unsent comments for the next session, and deletes the rest unless you turned that off.
+
+### Updating
+
+The two parts update separately. Update both, then restart Claude Code and your dev server:
+
+```sh
+claude plugin marketplace update pintell
+claude plugin update pintell@pintell
+npm i -D pintell@latest
+```
+
+**If you used `<Pintell />` up to 0.3.9 on a live site** (Next.js or another React setup): Pintell also ran there, and the token was in the public files. Update, publish your site again, delete `~/.pintell/token`, run `npx pintell token` for a new one, put it in your `.env.local` files, and restart Claude Code, the bridge and your dev servers.
+
 ## Install by hand
 
 Pintell needs Node.js 18 or later and Claude Code 2.1.224 or later, on macOS or Linux. Windows is not supported yet.
@@ -120,7 +145,7 @@ if (import.meta.env.DEV)
   mount({ token: '<output of npx pintell token>' })
 ```
 
-Pintell only runs in development. The Vite plugin and the Nuxt module do nothing in production builds, and `<Pintell />` renders nothing when `NODE_ENV` is `production`.
+Pintell only runs in development. The Vite plugin and the Nuxt module do nothing in production builds, and `<Pintell />` never starts when `NODE_ENV` is `production`. Its code can still be among the built files, without your token.
 
 ## Use it
 
@@ -138,20 +163,22 @@ Press **⌘ + C, then F** (Ctrl on Windows and Linux) in your app. Pintell opens
 | **⌘↵** (Ctrl+↵) | Add the comment you are writing |
 | Ask Claude "open pintell" | Claude opens it in your browser, with its own session selected |
 
-- **Need the page for a moment?** Press **Pause** (or Esc) to stop selecting, open a modal or scroll, then press **+ Add** in the comments list to pick up again.
+- **Need the page for a moment?** Press the pause button on the left of the panel (or Esc) to stop selecting, open a modal or scroll. Press it again, or **+ Add** in the comments list, to pick up again. You can send without pausing first.
 - **Reloading is safe.** Comments you added come back, and so does a comment you were still writing.
 - **The newest comment is on top.** Numbers match the pins on the page.
 - **The session your comments go to** is shown under the title. Click it to pick another Claude Code session. Pintell pre-selects the session that opened it, or the one you used last for this project, or the most recently active one in the same folder.
-- **Drag the panel** by its grip. It remembers where you left it.
+- **Edit before sending.** Click an unsent comment in the list to change its text.
+- **Drag the panel** by its grip. It remembers where you left it. Drag it to an edge to fold it into an icon, with pause and send beside it.
 
 ## What Claude gets for each comment
 
 - Your text
 - The page URL, window size, pixel ratio, and light or dark mode
 - The element: its **source file:line:col** (added by the Vite plugin), component chain (Vue and React), CSS selector, XPath, text and trimmed HTML
-- Two screenshots: the element with some space around it, and the whole visible screen with the element outlined
+- A layout map: the element's parents, neighbors and the regions on screen, with positions, sizes and distances in px
+- A screenshot of the element and the block around it, with the element outlined. Very large elements get no picture, so your page never freezes
 
-Claude looks at both screenshots before changing code. The skill tells it to start from the source location, make the change, then call `pintell_resolve` with a one-sentence reply you'll see in the browser.
+Claude looks at the screenshot before changing code. The skill tells it to start from the source location, make the change, then call `pintell_resolve` with a one-sentence reply you'll see in the browser.
 
 ## Where comments live, and when they're deleted
 
@@ -163,7 +190,6 @@ your-project/
       comments.json
       screenshots/
         <comment-id>-element.png
-        <comment-id>-viewport.png
 ```
 
 - Each Claude Code session gets its own folder, so comments for different sessions never mix.
@@ -240,7 +266,7 @@ npx pintell start    # start the bridge in the background
 - **"No Claude Code session"**: the plugin's SessionStart hook hasn't run in any session. Restart Claude Code after installing the plugin.
 - **Claude Code asks you to approve each Pintell message**: your session bypasses permissions. See [How Claude gets started](#how-claude-gets-started).
 - **Send works, but Claude doesn't start**: check `crossSessionInbound` in your Claude Code settings. The comments are still waiting, and your next message in the terminal picks them up.
-- **Screenshots look slightly off**: Pintell redraws the page from the DOM, without asking for screen-sharing permission. Images from other origins without CORS headers, some `<canvas>` content and cross-origin iframes come out blank.
+- **Screenshots look slightly off**: Pintell redraws the block from the DOM, without asking for screen-sharing permission. Images from other origins without CORS headers, some `<canvas>` content and cross-origin iframes come out blank.
 
 ## Development
 
@@ -272,8 +298,8 @@ Instructions for an AI agent setting Pintell up in the user's project. Do every 
    - **Nuxt** (`nuxt.config.*`): add `'pintell/nuxt'` to `modules`.
    - **Vite with Vue, React, Svelte or anything else** (`vite.config.*`): `import pintell from 'pintell/vite'` and add `pintell()` to the end of `plugins`.
    - **Next.js**: create a client component that renders `<Pintell />` from `pintell/react`, render it once in the root layout, then run `npx pintell token` and add `NEXT_PUBLIC_PINTELL_TOKEN=<token>` to `.env.local`. Make sure `.env.local` is git-ignored.
-   - **Other React setups**: render `<Pintell token={...} />` from `pintell/react` once near the root, with the token from `npx pintell token` passed through the project's usual way of handling env variables.
-   Keep the project's code style. Pintell only runs in development, so no production guards are needed.
+   - **Other React setups**: render `<Pintell token={...} />` from `pintell/react` once near the root, with the token from `npx pintell token` read from an env variable **only in development**, for example `token={process.env.NODE_ENV === 'production' ? undefined : process.env.MY_PINTELL_TOKEN}`. Otherwise the bundler writes the token into the public files.
+   Keep the project's code style. Apart from the token above, no production guards are needed.
 5. **Check it.** Start the dev server if it isn't running, open the app, and confirm a `<pintell-widget>` element is in the page (for example with the browser tool, or by checking the dev server logs for errors).
 6. **Tell the user**, in two or three short lines:
    - restart Claude Code (so the plugin loads) and the dev server,

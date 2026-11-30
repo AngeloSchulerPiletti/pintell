@@ -3,9 +3,9 @@ import type { Shots } from './capture'
 import type { BridgeToBrowser, ClientConfig, CommentStatus, PintellComment, PintellElement, PintellSettings, SessionInfo } from '../shared/types'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { DEFAULT_ACCENT, DEFAULT_BACKGROUND, DEFAULT_PORT } from '../shared/constants'
-import { captureShots } from './capture'
 import pinImage from './pin.webp'
 import { describeElement, findElement, inspectElement } from './inspect'
+import { EDGE_GAP, ICON_SIZE, clampPanel, iconPoint, nearestSpot, panelFromPoint, shouldMinimize, type IconSpot } from './placement'
 import { altClickKeys, listenShortcuts, toggleKeys } from './shortcuts'
 import { connectBridge } from './socket'
 
@@ -16,6 +16,8 @@ interface Draft {
   originX: number
   originY: number
   shots: Promise<Shots | null>
+  /** Set when the card edits a comment that was added but not sent. */
+  editing: { id: string, text: string, resumePicking: boolean } | null
 }
 
 interface Pin {
@@ -36,7 +38,6 @@ const STATUS: Record<CommentStatus, string> = {
   done: 'Done',
 }
 
-const DOCK_WIDTH = 560
 const host = shallowRef<HTMLElement | null>(null)
 const rootEl = ref<HTMLElement>()
 const stackEl = ref<HTMLElement>()
@@ -85,12 +86,115 @@ function loadDock() {
   return { x: 0, y: 0 }
 }
 
-function applyDock() {
-  if (stackEl.value)
-    stackEl.value.style.transform = `translate(calc(-50% + ${dock.x}px), ${dock.y}px)`
+const viewport = ref({ width: window.innerWidth, height: window.innerHeight })
+const iconSpot = ref<IconSpot | null>(loadIcon())
+const minimized = computed(() => !!iconSpot.value)
+const iconDragging = ref<{ x: number, y: number } | null>(null)
+const willMinimize = ref(false)
+/** True when the window, not the user, folded the panel: it unfolds again once there is room. */
+let autoMinimized = false
+let stackObserver: ResizeObserver | null = null
+
+const iconAt = computed(() => iconDragging.value ?? (iconSpot.value ? iconPoint(iconSpot.value, viewport.value) : { x: 0, y: 0 }))
+
+function loadIcon(): IconSpot | null {
+  try {
+    const saved = JSON.parse(localStorage.getItem('pintell:icon') ?? 'null')
+    if (saved && ['left', 'right', 'top', 'bottom'].includes(saved.edge) && typeof saved.along === 'number')
+      return { edge: saved.edge, along: saved.along }
+  }
+  catch {}
+  return null
 }
 
-watch(stackEl, applyDock, { flush: 'post' })
+function savePlacement() {
+  localStorage.setItem('pintell:dock', JSON.stringify(dock))
+  if (iconSpot.value && !autoMinimized)
+    localStorage.setItem('pintell:icon', JSON.stringify(iconSpot.value))
+  else
+    localStorage.removeItem('pintell:icon')
+}
+
+function dockSize() {
+  const element = stackEl.value?.querySelector<HTMLElement>('.pt-dock')
+  return { width: element?.offsetWidth ?? 560, height: element?.offsetHeight ?? 80 }
+}
+
+function stackSize() {
+  return { width: stackEl.value?.offsetWidth ?? 560, height: stackEl.value?.offsetHeight ?? 80 }
+}
+
+/** Where the panel is drawn: the saved position, moved just enough to be fully on screen. */
+function shownDock() {
+  return drag.moved ? { x: dock.x, y: dock.y } : clampPanel(dock, stackSize(), viewport.value)
+}
+
+function applyDock() {
+  const stack = stackEl.value
+  if (!stack)
+    return
+  const at = shownDock()
+  stack.style.transform = `translate(calc(-50% + ${at.x}px), ${at.y}px)`
+  if (minimized.value) {
+    // `scale` also shrinks the offset in `transform`, so the flight has to make up for it.
+    const size = stackSize()
+    const scale = 0.24
+    const centerX = viewport.value.width / 2 + size.width / 2 + scale * (at.x - size.width / 2)
+    const centerY = viewport.value.height - EDGE_GAP - size.height / 2 + scale * at.y
+    stack.style.setProperty('--fly-x', `${iconAt.value.x + ICON_SIZE / 2 - centerX}px`)
+    stack.style.setProperty('--fly-y', `${iconAt.value.y + ICON_SIZE / 2 - centerY}px`)
+    stack.style.setProperty('--fly-origin', '50% 50%')
+  }
+}
+
+function minimize(auto: boolean) {
+  const size = dockSize()
+  const center = { x: viewport.value.width / 2 + dock.x, y: viewport.value.height - EDGE_GAP + dock.y - size.height / 2 }
+  iconSpot.value = nearestSpot(center, viewport.value)
+  autoMinimized = auto
+  menuOpen.value = false
+  settingsOpen.value = false
+  stackHidden.value = false
+  applyDock()
+}
+
+function restore() {
+  if (!iconSpot.value)
+    return
+  const center = { x: iconAt.value.x + ICON_SIZE / 2, y: iconAt.value.y + ICON_SIZE / 2 }
+  Object.assign(dock, clampPanel(panelFromPoint(center, dockSize(), viewport.value), dockSize(), viewport.value))
+  iconSpot.value = null
+  autoMinimized = false
+  savePlacement()
+  applyDock()
+  nextTick(avoidDraft)
+}
+
+function checkPlacement() {
+  if (!stackEl.value || drag.active)
+    return
+  const off = shouldMinimize(dock, dockSize(), viewport.value)
+  if (!minimized.value && off)
+    minimize(true)
+  else if (minimized.value && autoMinimized && !off)
+    iconSpot.value = null
+  applyDock()
+}
+
+function onResize() {
+  viewport.value = { width: window.innerWidth, height: window.innerHeight }
+  checkPlacement()
+  updatePins()
+}
+
+watch(stackEl, (element) => {
+  stackObserver?.disconnect()
+  if (!element)
+    return
+  stackObserver = new ResizeObserver(applyDock)
+  stackObserver.observe(element)
+  checkPlacement()
+}, { flush: 'post' })
 
 const session = computed(() => sessions.value.find(item => item.id === sessionId.value) ?? null)
 const drafts = computed(() => comments.value.filter(comment => comment.status === 'draft'))
@@ -151,7 +255,7 @@ const title = computed(() => {
     case 'picking':
       return comments.value.length ? 'Select another element' : 'Select an element to talk to Claude'
     case 'writing':
-      return 'Tell Claude what to change'
+      return draft.value?.editing ? 'Edit your comment' : 'Tell Claude what to change'
     case 'ready':
       return drafts.value.length === 1 ? '1 comment ready' : `${drafts.value.length} comments ready`
     case 'working':
@@ -169,7 +273,7 @@ const subtitle = computed(() => {
   if (!session.value)
     return 'Pintell sends your comments to a Claude Code session'
   if (phase.value === 'writing')
-    return 'Be specific, Claude also sees a screenshot'
+    return draft.value?.editing ? 'Claude gets it when you press Send' : 'Be specific, Claude also sees a screenshot'
   return null
 })
 
@@ -283,6 +387,11 @@ function onBridgeMessage(message: BridgeToBrowser) {
   else if (message.type === 'comments' && message.sessionId === sessionId.value) {
     comments.value = message.comments
     settings.value = message.settings
+    const editing = draft.value?.editing
+    if (editing && !comments.value.some(item => item.id === editing.id && item.status === 'draft')) {
+      endEdit()
+      flash('That comment was sent or deleted, so it can no longer be edited.')
+    }
     if (!pending.value.length)
       working.value = false
     nextTick(updatePins)
@@ -320,6 +429,7 @@ function open() {
 }
 
 function close() {
+  cancelDrag()
   stopPicking()
   draft.value = null
   menuOpen.value = false
@@ -383,17 +493,15 @@ function startPicking() {
   draft.value = null
   menuOpen.value = false
   picking.value = true
+  if (connected.value && sessionId.value && settings.value.screenshots)
+    loadCapture().catch(() => {})
   document.documentElement.style.setProperty('cursor', 'crosshair', 'important')
   window.addEventListener('pointermove', onPickMove, true)
   window.addEventListener('click', onPickClick, true)
   PICK_SWALLOW.forEach(name => window.addEventListener(name, swallow, true))
 }
 
-let pausedAt = 0
-
 function stopPicking() {
-  if (picking.value)
-    pausedAt = Date.now()
   picking.value = false
   hover.value = null
   document.documentElement.style.removeProperty('cursor')
@@ -402,28 +510,130 @@ function stopPicking() {
   PICK_SWALLOW.forEach(name => window.removeEventListener(name, swallow, true))
 }
 
-function startDraft(target: Element, clientX: number, clientY: number) {
-  visible.value = true
+let captureCode: Promise<typeof import('./capture')> | null = null
+
+/** Loads the screenshot code the first time it is needed. */
+function loadCapture() {
+  captureCode ??= import('./capture').catch((error) => {
+    captureCode = null
+    throw error
+  })
+  return captureCode
+}
+
+function draftSpot(clientX: number, clientY: number) {
   const width = 320
   const height = 200
   const x = Math.min(Math.max(16, clientX - width / 2), window.innerWidth - width - 16)
   const below = clientY + 16 + height < window.innerHeight - 120
   const y = below ? clientY + 16 : Math.max(16, clientY - 16 - height)
+  return { x, y, originX: clientX - x, originY: below ? 0 : height }
+}
+
+function startDraft(target: Element, clientX: number, clientY: number) {
+  visible.value = true
   draft.value = {
+    ...draftSpot(clientX, clientY),
     element: inspectElement(target, clientX, clientY, props.config.root),
-    x,
-    y,
-    originX: clientX - x,
-    originY: below ? 0 : height,
     shots: settings.value.screenshots && host.value
-      ? captureShots(target, host.value, accent.value).catch((error) => {
+      ? loadCapture().then(code => code.captureShots(target, host.value!, accent.value)).catch((error) => {
           console.warn('[pintell] screenshot failed', error)
           return null
         })
       : Promise.resolve(null),
+    editing: null,
   }
   draftText.value = ''
   nextTick(() => draftInput.value?.focus())
+}
+
+/** Where a comment's pin is on screen, scrolling to it when needed. Center of the window if its element is gone. */
+function pinPoint(comment: PintellComment) {
+  const target = findElement(comment.element)
+  const read = () => {
+    const rect = target!.getBoundingClientRect()
+    return { x: rect.left + rect.width * comment.element.offsetX, y: rect.top + rect.height * comment.element.offsetY }
+  }
+  if (!target)
+    return { x: window.innerWidth / 2, y: window.innerHeight / 2 }
+  let point = read()
+  if (point.x < 0 || point.y < 0 || point.x > window.innerWidth || point.y > window.innerHeight) {
+    target.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })
+    point = read()
+    updatePins()
+  }
+  return { x: Math.min(Math.max(0, point.x), window.innerWidth), y: Math.min(Math.max(0, point.y), window.innerHeight) }
+}
+
+function hasUnsavedText() {
+  return !!draft.value && draftText.value.trim() !== (draft.value.editing?.text ?? '')
+}
+
+/** True, with a message, when starting something else would throw away what the user typed. */
+function keepUnsavedText() {
+  if (!hasUnsavedText())
+    return false
+  flash('Save or cancel the comment you are writing first.')
+  draftInput.value?.focus()
+  return true
+}
+
+/**
+ * Opens a comment that was not sent yet at its pin, so its text can be changed.
+ */
+function editComment(comment: PintellComment, text = comment.text) {
+  if (comment.status !== 'draft')
+    return
+  if (draft.value?.editing?.id === comment.id) {
+    draftInput.value?.focus()
+    return
+  }
+  if (keepUnsavedText())
+    return
+  activeId.value = comment.id
+  if (comment.path !== location.pathname) {
+    // The page reloads: leave the edit where restoreDraft() picks it up.
+    sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ path: comment.path, element: comment.element, text, editing: comment.id }))
+    location.href = comment.url
+    return
+  }
+  const resumePicking = picking.value || !!draft.value?.editing?.resumePicking
+  stopPicking()
+  const point = pinPoint(comment)
+  draft.value = {
+    ...draftSpot(point.x, point.y),
+    element: comment.element,
+    shots: Promise.resolve(null),
+    editing: { id: comment.id, text: comment.text, resumePicking },
+  }
+  draftText.value = text
+  nextTick(() => {
+    const input = draftInput.value
+    input?.focus()
+    input?.setSelectionRange(text.length, text.length)
+  })
+}
+
+function onItemClick(event: Event, comment: PintellComment) {
+  if (!(event.target as HTMLElement).closest('button, img'))
+    editComment(comment)
+}
+
+function endEdit() {
+  const resume = draft.value?.editing?.resumePicking
+  draft.value = null
+  if (resume)
+    startPicking()
+}
+
+function saveEdit(editing: NonNullable<Draft['editing']>) {
+  const text = draftText.value.trim()
+  if (text !== editing.text && sessionId.value) {
+    bridge?.send({ type: 'update', sessionId: sessionId.value, id: editing.id, text })
+    comments.value = comments.value.map(comment => comment.id === editing.id ? { ...comment, text } : comment)
+  }
+  listOpen.value = true
+  endEdit()
 }
 
 const DRAFT_KEY = 'pintell:draft'
@@ -431,19 +641,32 @@ let draftRestored = false
 
 watch([draft, draftText], ([current, text]) => {
   if (current)
-    sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ path: location.pathname, element: current.element, text }))
+    sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ path: location.pathname, element: current.element, text, editing: current.editing?.id }))
   else
     sessionStorage.removeItem(DRAFT_KEY)
 })
 
 function restoreDraft(attempt = 0) {
-  let saved: { path: string, element: PintellElement, text: string } | null = null
+  let saved: { path: string, element: PintellElement, text: string, editing?: string } | null = null
   try {
     saved = JSON.parse(sessionStorage.getItem(DRAFT_KEY) ?? 'null')
   }
   catch {}
   if (!saved || saved.path !== location.pathname || draft.value)
     return
+  if (saved.editing) {
+    const comment = comments.value.find(item => item.id === saved.editing && item.status === 'draft')
+    if (!comment) {
+      sessionStorage.removeItem(DRAFT_KEY)
+      return
+    }
+    // The page may still be rendering the element.
+    if (!findElement(comment.element) && attempt < 10)
+      setTimeout(() => restoreDraft(attempt + 1), 300)
+    else
+      editComment(comment, saved.text)
+    return
+  }
   const target = findElement(saved.element)
   if (!target) {
     if (attempt < 10)
@@ -458,6 +681,10 @@ function restoreDraft(attempt = 0) {
 }
 
 function cancelDraft() {
+  if (draft.value?.editing) {
+    endEdit()
+    return
+  }
   draft.value = null
   startPicking()
 }
@@ -466,6 +693,10 @@ async function saveDraft() {
   const current = draft.value
   if (!current || !draftText.value.trim() || !sessionId.value || saving.value)
     return
+  if (current.editing) {
+    saveEdit(current.editing)
+    return
+  }
   saving.value = true
   try {
     const shots = await current.shots
@@ -493,17 +724,46 @@ async function saveDraft() {
 }
 
 function remove(comment: PintellComment) {
+  if (draft.value?.editing?.id === comment.id)
+    endEdit()
   if (sessionId.value)
     bridge?.send({ type: 'delete', sessionId: sessionId.value, id: comment.id })
 }
 
 function send() {
-  if (!sessionId.value || !drafts.value.length || Date.now() - pausedAt < 500)
+  if (!sessionId.value || !drafts.value.length)
     return
+  if (minimized.value)
+    flash(drafts.value.length === 1 ? 'Sent 1 comment to Claude.' : `Sent ${drafts.value.length} comments to Claude.`)
   stopPicking()
   listOpen.value = false
   bridge?.send({ type: 'send', sessionId: sessionId.value, wake: true })
+  // Right away, so a second click has nothing left to send. The bridge's answer replaces this.
+  comments.value = comments.value.map(comment => comment.status === 'draft' ? { ...comment, status: 'sent' } : comment)
 }
+
+function togglePicking() {
+  if (picking.value)
+    stopPicking()
+  else if (!keepUnsavedText())
+    startPicking()
+}
+
+const toggleLabel = computed(() => picking.value ? 'Pause selecting (Esc)' : 'Select elements')
+const noticeStyle = computed(() => {
+  const at = iconAt.value
+  const view = viewport.value
+  const edge = iconSpot.value?.edge
+  // Toward the middle of the window, so it never covers the buttons beside the icon.
+  if (edge === 'left' || edge === 'right') {
+    return {
+      [edge]: `${(edge === 'left' ? at.x : view.width - at.x - ICON_SIZE) + ICON_SIZE + 12}px`,
+      top: `${at.y + 6}px`,
+    }
+  }
+  const x = Math.min(Math.max(16, at.x + ICON_SIZE / 2 - 160), Math.max(16, view.width - 336))
+  return { left: `${x}px`, width: 'min(320px, calc(100vw - 32px))', textAlign: 'center' as const, ...(edge === 'top' ? { top: `${at.y + ICON_SIZE + 12}px` } : { bottom: `${view.height - at.y + 12}px` }) }
+})
 
 function setSetting(key: keyof PintellSettings, value: boolean) {
   settings.value = { ...settings.value, [key]: value }
@@ -559,6 +819,7 @@ function updatePins() {
 
 function onPinClick(pin: Pin) {
   activeId.value = pin.comment.id
+  restore()
   listOpen.value = true
   nextTick(() => host.value?.shadowRoot?.querySelector(`[data-comment="${pin.comment.id}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
 }
@@ -568,7 +829,7 @@ function onAltClick(event: MouseEvent) {
     return
   swallow(event)
   const target = targetAt(event.clientX, event.clientY)
-  if (target)
+  if (target && !keepUnsavedText())
     startDraft(target, event.clientX, event.clientY)
 }
 
@@ -580,8 +841,9 @@ function onDockDown(event: PointerEvent) {
   drag.moved = false
   drag.startX = event.clientX
   drag.startY = event.clientY
-  drag.fromX = dock.x
-  drag.fromY = dock.y
+  const at = shownDock()
+  drag.fromX = at.x
+  drag.fromY = at.y
   ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
   document.documentElement.style.setProperty('user-select', 'none')
   document.documentElement.style.setProperty('-webkit-user-select', 'none')
@@ -590,6 +852,11 @@ function onDockDown(event: PointerEvent) {
 function onDockMove(event: PointerEvent) {
   if (!drag.active)
     return
+  // The release can happen where the page never hears of it.
+  if (!event.buttons) {
+    onDockCancel()
+    return
+  }
   const dx = event.clientX - drag.startX
   const dy = event.clientY - drag.startY
   if (!drag.moved && Math.hypot(dx, dy) < 4)
@@ -597,55 +864,134 @@ function onDockMove(event: PointerEvent) {
   if (!drag.moved)
     stackEl.value?.classList.add('pt-stack-dragging')
   drag.moved = true
-  const limitX = Math.max(0, (window.innerWidth - DOCK_WIDTH) / 2 - 16)
-  dock.x = Math.min(limitX, Math.max(-limitX, drag.fromX + dx))
-  dock.y = Math.min(0, Math.max(-(window.innerHeight - 120), drag.fromY + dy))
+  dock.x = drag.fromX + dx
+  dock.y = drag.fromY + dy
+  willMinimize.value = shouldMinimize(dock, dockSize(), viewport.value, { x: event.clientX, y: event.clientY })
   applyDock()
+}
+
+function endDockDrag() {
+  drag.active = false
+  const moved = drag.moved
+  drag.moved = false
+  willMinimize.value = false
+  stackEl.value?.classList.remove('pt-stack-dragging')
+  document.documentElement.style.removeProperty('user-select')
+  document.documentElement.style.removeProperty('-webkit-user-select')
+  return moved
 }
 
 function onDockUp() {
   if (!drag.active)
     return
-  drag.active = false
-  stackEl.value?.classList.remove('pt-stack-dragging')
-  document.documentElement.style.removeProperty('user-select')
-  document.documentElement.style.removeProperty('-webkit-user-select')
-  if (drag.moved)
-    localStorage.setItem('pintell:dock', JSON.stringify(dock))
+  const fold = willMinimize.value
+  if (!endDockDrag())
+    return
+  if (fold)
+    minimize(false)
+  Object.assign(dock, clampPanel(dock, dockSize(), viewport.value))
+  savePlacement()
+  applyDock()
+}
+
+function onDockCancel() {
+  if (!drag.active)
+    return
+  if (endDockDrag())
+    Object.assign(dock, { x: drag.fromX, y: drag.fromY })
+  applyDock()
+}
+
+/** Ends any drag and puts things back. True when there was one. */
+function cancelDrag() {
+  const active = drag.active || iconDrag.active
+  onDockCancel()
+  iconDrag.active = false
+  iconDragging.value = null
+  return active
+}
+
+const iconDrag = { active: false, moved: false, startX: 0, startY: 0, fromX: 0, fromY: 0 }
+
+function onIconDown(event: PointerEvent) {
+  if (event.button !== 0)
+    return
+  Object.assign(iconDrag, { active: true, moved: false, startX: event.clientX, startY: event.clientY, fromX: iconAt.value.x, fromY: iconAt.value.y })
+  ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+}
+
+function onIconMove(event: PointerEvent) {
+  if (!iconDrag.active)
+    return
+  if (!event.buttons) {
+    cancelDrag()
+    return
+  }
+  const dx = event.clientX - iconDrag.startX
+  const dy = event.clientY - iconDrag.startY
+  if (!iconDrag.moved && Math.hypot(dx, dy) < 4)
+    return
+  iconDrag.moved = true
+  iconDragging.value = {
+    x: Math.min(Math.max(0, iconDrag.fromX + dx), viewport.value.width - ICON_SIZE),
+    y: Math.min(Math.max(0, iconDrag.fromY + dy), viewport.value.height - ICON_SIZE),
+  }
+}
+
+function onIconUp() {
+  iconDrag.active = false
+  if (!iconDragging.value)
+    return
+  iconSpot.value = nearestSpot({ x: iconDragging.value.x + ICON_SIZE / 2, y: iconDragging.value.y + ICON_SIZE / 2 }, viewport.value)
+  iconDragging.value = null
+  autoMinimized = false
+  savePlacement()
+  applyDock()
+}
+
+function onIconClick(event: MouseEvent) {
+  // A drag ends with a click too. Keyboard clicks have no detail.
+  if (event.detail && iconDrag.moved)
+    return
+  restore()
 }
 
 function overlaps(a: DOMRect, b: DOMRect) {
   return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
 }
 
-watch(draft, (value) => {
-  if (!value) {
-    stackHidden.value = false
+function avoidDraft() {
+  const value = draft.value
+  if (!value || minimized.value || !draftEl.value || !stackEl.value)
     return
-  }
-  nextTick(() => {
-    if (!draftEl.value || !stackEl.value)
-      return
-    const gap = 8
-    const card = new DOMRect(value.x - gap, value.y - gap, draftEl.value.offsetWidth + gap * 2, draftEl.value.offsetHeight + gap * 2)
-    const panels = [...stackEl.value.children].map(child => child.getBoundingClientRect())
-    if (panels.some(panel => overlaps(card, panel))) {
-      menuOpen.value = false
-      settingsOpen.value = false
-      const box = stackEl.value.getBoundingClientRect()
-      const dockBox = stackEl.value.querySelector('.pt-dock')?.getBoundingClientRect() ?? box
-      const top = Math.min(dockBox.bottom - MINI_HEIGHT, window.innerHeight - MINI_HEIGHT - 16)
-      const right = new DOMRect(dockBox.right - MINI_WIDTH, top, MINI_WIDTH, MINI_HEIGHT)
-      const left = new DOMRect(dockBox.left, top, MINI_WIDTH, MINI_HEIGHT)
-      const side = !overlaps(card, right) || overlaps(card, left) ? 'right' : 'left'
-      const spot = side === 'right' ? right : left
-      mini.value = { x: side === 'right' ? window.innerWidth - dockBox.right : dockBox.left, y: spot.y, side }
-      stackEl.value.style.setProperty('--fly-x', `${(side === 'right' ? spot.right - box.right : spot.left - box.left)}px`)
-      stackEl.value.style.setProperty('--fly-y', `${spot.bottom - box.bottom}px`)
-      stackEl.value.style.setProperty('--fly-origin', side === 'right' ? '100% 100%' : '0% 100%')
-      stackHidden.value = true
-    }
-  })
+  const gap = 8
+  const card = new DOMRect(value.x - gap, value.y - gap, draftEl.value.offsetWidth + gap * 2, draftEl.value.offsetHeight + gap * 2)
+  // Laid-out position, not getBoundingClientRect: the panel may still be animating.
+  const at = shownDock()
+  const size = stackSize()
+  const box = new DOMRect((viewport.value.width - size.width) / 2 + at.x, viewport.value.height - EDGE_GAP - size.height + at.y, size.width, size.height)
+  const panels = ([...stackEl.value.children] as HTMLElement[]).map(child => new DOMRect(box.x + child.offsetLeft, box.y + child.offsetTop, child.offsetWidth, child.offsetHeight))
+  if (!panels.some(panel => overlaps(card, panel)))
+    return
+  menuOpen.value = false
+  settingsOpen.value = false
+  const top = Math.min(box.bottom - MINI_HEIGHT, viewport.value.height - MINI_HEIGHT - 16)
+  const right = new DOMRect(box.right - MINI_WIDTH, top, MINI_WIDTH, MINI_HEIGHT)
+  const left = new DOMRect(box.left, top, MINI_WIDTH, MINI_HEIGHT)
+  const side = !overlaps(card, right) || overlaps(card, left) ? 'right' : 'left'
+  const spot = side === 'right' ? right : left
+  mini.value = { x: side === 'right' ? viewport.value.width - box.right : box.left, y: spot.y, side }
+  stackEl.value.style.setProperty('--fly-x', '0px')
+  stackEl.value.style.setProperty('--fly-y', `${spot.bottom - box.bottom}px`)
+  stackEl.value.style.setProperty('--fly-origin', side === 'right' ? '100% 100%' : '0% 100%')
+  stackHidden.value = true
+}
+
+watch(draft, (value) => {
+  if (value)
+    nextTick(avoidDraft)
+  else
+    stackHidden.value = false
 })
 
 let stopShortcuts: (() => void) | undefined
@@ -665,6 +1011,8 @@ onMounted(() => {
   stopShortcuts = listenShortcuts(props.config.shortcuts ?? {}, {
     toggle,
     escape: () => {
+      if (cancelDrag())
+        return
       if (menuOpen.value || settingsOpen.value) {
         menuOpen.value = false
         settingsOpen.value = false
@@ -679,12 +1027,13 @@ onMounted(() => {
   })
   window.addEventListener('click', onAltClick, true)
   window.addEventListener('scroll', updatePins, { passive: true, capture: true })
-  window.addEventListener('resize', updatePins)
+  window.addEventListener('resize', onResize)
   pinTimer = setInterval(updatePins, 500)
   ;(window as any).pintell = { open, close, toggle }
 })
 
 onBeforeUnmount(() => {
+  cancelDrag()
   stopPicking()
   stopShortcuts?.()
   bridge?.close()
@@ -692,7 +1041,8 @@ onBeforeUnmount(() => {
   cancelAnimationFrame(pinFrame)
   window.removeEventListener('click', onAltClick, true)
   window.removeEventListener('scroll', updatePins, { capture: true })
-  window.removeEventListener('resize', updatePins)
+  window.removeEventListener('resize', onResize)
+  stackObserver?.disconnect()
   delete (window as any).pintell
 })
 
@@ -756,6 +1106,100 @@ onBeforeUnmount(() => slotObserver?.disconnect())
       </button>
     </TransitionGroup>
 
+    <Transition name="pt-icon">
+      <div
+        v-if="visible && minimized"
+        class="pt-fold"
+        :class="[`pt-fold-${iconSpot?.edge}`, { 'pt-icon-dragging': iconDragging }]"
+        :style="{ left: `${iconAt.x}px`, top: `${iconAt.y}px` }"
+      >
+        <button
+          v-if="!draft && !iconDragging"
+          type="button"
+          class="pt-toggle pt-fold-toggle"
+          :class="{ 'pt-toggle-on': picking }"
+          :disabled="!session && !picking"
+          :title="toggleLabel"
+          :aria-label="toggleLabel"
+          @click="togglePicking"
+        >
+          <svg
+          v-if="picking"
+          viewBox="0 0 24 24"
+          width="14"
+          height="14"
+          fill="currentColor"
+          ><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>
+          <svg
+          v-else
+          viewBox="0 0 24 24"
+          width="16"
+          height="16"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          ><path d="m5 5 5.5 14 2.2-6.3L19 10.5z" /></svg>
+        </button>
+        <button
+          type="button"
+          class="pt-icon"
+          :aria-label="drafts.length ? `Open Pintell, ${drafts.length} not sent` : 'Open Pintell'"
+          title="Click to open Pintell, drag to move"
+          @pointerdown="onIconDown"
+          @pointermove="onIconMove"
+          @pointerup="onIconUp"
+          @pointercancel="cancelDrag"
+          @click="onIconClick"
+        >
+          <img
+            :src="pinImage"
+            alt=""
+            class="pt-mark"
+            :class="`pt-mark-${connected && session ? phase : 'off'}`"
+            draggable="false"
+          >
+          <span
+            v-if="drafts.length"
+            class="pt-icon-badge"
+          >{{ drafts.length }}</span>
+        </button>
+        <button
+          v-if="!draft && drafts.length && !iconDragging"
+          type="button"
+          class="pt-fold-send"
+          :disabled="!session || !connected"
+          :aria-label="`Send ${drafts.length} to Claude`"
+          title="Send to Claude"
+          @click="send"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            width="16"
+            height="16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          ><path d="M12 19V5M6 11l6-6 6 6" /></svg>
+          <span class="pt-fold-send-label">Send</span>
+        </button>
+      </div>
+    </Transition>
+
+    <Transition name="pt-fade">
+      <p
+        v-if="visible && minimized && notice"
+        class="pt-notice pt-icon-notice"
+        role="status"
+        :style="noticeStyle"
+      >
+        {{ notice }}
+      </p>
+    </Transition>
+
     <Transition name="pt-pop-in">
       <form
         v-if="draft"
@@ -787,6 +1231,13 @@ onBeforeUnmount(() => slotObserver?.disconnect())
           @keydown.ctrl.enter.prevent="saveDraft"
           @keydown.stop
         />
+        <p
+          v-if="notice && stackHidden"
+          class="pt-draft-notice"
+          role="alert"
+        >
+          {{ notice }}
+        </p>
         <div class="pt-draft-footer">
           <button
             type="button"
@@ -800,7 +1251,7 @@ onBeforeUnmount(() => slotObserver?.disconnect())
             class="pt-button pt-button-ink"
             :disabled="!draftText.trim() || !sessionId || saving"
           >
-            Add comment
+            {{ draft.editing ? 'Save' : 'Add comment' }}
             <span class="pt-button-keys">⌘↵</span>
           </button>
         </div>
@@ -809,7 +1260,7 @@ onBeforeUnmount(() => slotObserver?.disconnect())
 
     <Transition name="pt-mini">
       <button
-        v-if="visible && stackHidden"
+        v-if="visible && stackHidden && !minimized"
         type="button"
         class="pt-mini"
         :class="`pt-mini-${mini.side}`"
@@ -827,7 +1278,8 @@ onBeforeUnmount(() => slotObserver?.disconnect())
         v-if="visible"
         ref="stackEl"
         class="pt-stack"
-        :class="{ 'pt-stack-hidden': stackHidden }"
+        :class="{ 'pt-stack-hidden': stackHidden || minimized, 'pt-stack-folding': willMinimize }"
+        :inert="minimized"
       >
         <Transition name="pt-rise">
           <div
@@ -872,7 +1324,7 @@ onBeforeUnmount(() => slotObserver?.disconnect())
                   :class="{ 'pt-add-on': picking }"
                   :disabled="!session"
                   :title="picking ? 'Pause selecting' : 'Add a comment'"
-                  @click="picking ? stopPicking() : startPicking()"
+                  @click="togglePicking"
                 >
                   <span
                     v-if="picking"
@@ -913,8 +1365,9 @@ onBeforeUnmount(() => slotObserver?.disconnect())
                 :key="comment.id"
                 :data-comment="comment.id"
                 class="pt-item"
-                :class="{ 'pt-item-active': activeId === comment.id, 'pt-item-done': comment.status === 'done' }"
+                :class="{ 'pt-item-active': activeId === comment.id, 'pt-item-done': comment.status === 'done', 'pt-item-draft': comment.status === 'draft' }"
                 :style="{ '--i': index }"
+                @click="onItemClick($event, comment)"
               >
                 <button
                   type="button"
@@ -924,7 +1377,14 @@ onBeforeUnmount(() => slotObserver?.disconnect())
                 >
                   {{ numbered.get(comment.id) }}
                 </button>
-                <div class="pt-item-body">
+                <div
+                  class="pt-item-body"
+                  :role="comment.status === 'draft' ? 'button' : undefined"
+                  :tabindex="comment.status === 'draft' ? 0 : undefined"
+                  :title="comment.status === 'draft' ? 'Edit comment' : undefined"
+                  @keydown.enter.self.prevent="editComment(comment)"
+                  @keydown.space.self.prevent="editComment(comment)"
+                >
                   <p class="pt-item-text">
                     {{ comment.text }}
                   </p>
@@ -933,6 +1393,10 @@ onBeforeUnmount(() => slotObserver?.disconnect())
                       class="pt-status"
                       :class="`pt-status-${comment.status}`"
                     >{{ STATUS[comment.status] }}</span>
+                    <span
+                      v-if="comment.status === 'draft'"
+                      class="pt-item-edit"
+                    >Edit</span>
                     <span class="pt-truncate">{{ comment.element.source ?? elementLabel(comment.element) }}</span>
                   </p>
                   <p
@@ -1094,6 +1558,7 @@ onBeforeUnmount(() => slotObserver?.disconnect())
           @pointerdown="onDockDown"
           @pointermove="onDockMove"
           @pointerup="onDockUp"
+          @pointercancel="onDockCancel"
         >
           <span
             class="pt-grip"
@@ -1138,6 +1603,35 @@ onBeforeUnmount(() => slotObserver?.disconnect())
             :class="`pt-mark-${connected && session ? phase : 'off'}`"
             draggable="false"
           >
+          <button
+            v-if="!draft"
+            type="button"
+            class="pt-toggle pt-dock-toggle"
+            :class="{ 'pt-toggle-on': picking }"
+            :disabled="!session && !picking"
+            :title="toggleLabel"
+            :aria-label="toggleLabel"
+            @click="togglePicking"
+          >
+            <svg
+            v-if="picking"
+            viewBox="0 0 24 24"
+            width="14"
+            height="14"
+            fill="currentColor"
+            ><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>
+            <svg
+            v-else
+            viewBox="0 0 24 24"
+            width="16"
+            height="16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            ><path d="m5 5 5.5 14 2.2-6.3L19 10.5z" /></svg>
+          </button>
           <div class="pt-copy">
             <Transition
               name="pt-swap"
@@ -1194,19 +1688,9 @@ onBeforeUnmount(() => slotObserver?.disconnect())
             name="pt-swap"
             mode="out-in"
           >
-            <button
-              v-if="picking"
-              key="pause"
-              type="button"
-              class="pt-pause"
-              title="Pause selecting so you can use the page"
-              @click="stopPicking"
-            >
-              Pause <kbd>Esc</kbd>
-            </button>
             <span
-              v-else-if="draft"
-              key="writing"
+              v-if="draft || (picking && !drafts.length)"
+              key="none"
             />
             <button
               v-else-if="drafts.length"
@@ -1216,7 +1700,7 @@ onBeforeUnmount(() => slotObserver?.disconnect())
               :disabled="!session"
               @click="send"
             >
-              Send to Claude
+              Send<span class="pt-cta-more"> to Claude</span>
             </button>
             <button
               v-else
@@ -1511,6 +1995,11 @@ textarea::placeholder {
   color: var(--faint);
 }
 
+.pt-draft-notice {
+  color: var(--accent);
+  font-size: 12px;
+}
+
 .pt-draft-footer {
   display: flex;
   align-items: center;
@@ -1589,7 +2078,7 @@ textarea::placeholder {
 }
 
 .pt-stack {
-  transition: opacity 360ms var(--ease), translate 520ms var(--ease), scale 520ms var(--ease), filter 360ms var(--ease);
+  transition: transform 420ms var(--ease), opacity 360ms var(--ease), translate 520ms var(--ease), scale 520ms var(--ease), filter 360ms var(--ease);
   user-select: none;
   -webkit-user-select: none;
 }
@@ -1655,6 +2144,178 @@ textarea::placeholder {
 .pt-stack-dragging,
 .pt-stack-dragging .pt-dock {
   cursor: grabbing;
+}
+
+.pt-stack-dragging {
+  transition: opacity 200ms var(--ease);
+}
+
+.pt-stack-folding {
+  opacity: 0.56;
+}
+
+.pt-fold {
+  position: fixed;
+  width: 48px;
+  height: 48px;
+  transition: left 420ms var(--ease), top 420ms var(--ease);
+}
+
+.pt-icon {
+  pointer-events: auto;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--paper);
+  box-shadow: var(--float);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.pt-icon-dragging .pt-icon {
+  cursor: grabbing;
+}
+
+/* Selecting is light and round, sending is dark: they also never share a side. */
+.pt-toggle {
+  pointer-events: auto;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--muted);
+  transition: background 200ms var(--ease), color 200ms var(--ease);
+}
+
+.pt-toggle:hover:not(:disabled) {
+  background: var(--subtle);
+  color: var(--ink);
+}
+
+.pt-toggle-on {
+  border-color: transparent;
+  background: var(--tint);
+  color: var(--accent);
+}
+
+.pt-toggle-on:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+}
+
+.pt-toggle:focus-visible,
+.pt-fold-send:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.pt-fold-toggle {
+  position: absolute;
+  top: 6px;
+  right: calc(100% + 16px);
+  background: var(--paper);
+  box-shadow: var(--float);
+}
+
+.pt-fold-toggle.pt-toggle-on,
+.pt-fold-toggle.pt-toggle-on:hover {
+  background: color-mix(in srgb, var(--accent) 8%, var(--paper));
+}
+
+.pt-fold-send {
+  pointer-events: auto;
+  position: absolute;
+  top: 6px;
+  left: calc(100% + 16px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 84px;
+  height: 36px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: var(--float);
+}
+
+.pt-fold-send:hover:not(:disabled) {
+  background: #000;
+}
+
+.pt-fold-left .pt-fold-toggle,
+.pt-fold-right .pt-fold-toggle {
+  top: auto;
+  right: 6px;
+  bottom: calc(100% + 16px);
+}
+
+.pt-fold-left .pt-fold-send,
+.pt-fold-right .pt-fold-send {
+  top: calc(100% + 16px);
+  left: 6px;
+  width: 36px;
+}
+
+.pt-fold-left .pt-fold-send-label,
+.pt-fold-right .pt-fold-send-label {
+  display: none;
+}
+
+.pt-icon:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.pt-icon-dragging {
+  cursor: grabbing;
+  transition: none;
+}
+
+.pt-icon-badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 20px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
+}
+
+.pt-icon-notice {
+  position: fixed;
+  max-width: min(320px, calc(100vw - 88px));
+}
+
+.pt-icon-enter-active {
+  transition: opacity 240ms var(--ease) 120ms, scale 520ms var(--spring) 120ms;
+}
+
+.pt-icon-leave-active {
+  transition: opacity 160ms var(--ease), scale 200ms var(--ease);
+}
+
+.pt-icon-enter-from,
+.pt-icon-leave-to {
+  opacity: 0;
+  scale: 0.6;
 }
 
 .pt-grip {
@@ -1915,27 +2576,8 @@ textarea::placeholder {
   opacity: 1;
 }
 
-.pt-pause {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 8px;
-  height: 32px;
-  padding: 0 8px 0 12px;
-  border-radius: 999px;
-  color: var(--muted);
-  font-size: 13px;
-  transition: background 200ms var(--ease), color 200ms var(--ease);
-}
 
-.pt-pause:hover {
-  background: var(--subtle);
-  color: var(--ink);
-}
 
-.pt-pause kbd {
-  margin: 0;
-}
 
 .pt-link {
   color: var(--muted);
@@ -2010,6 +2652,28 @@ textarea::placeholder {
   flex-direction: column;
   gap: 4px;
   min-width: 0;
+}
+
+.pt-item-draft {
+  cursor: pointer;
+}
+
+.pt-item-body:focus-visible {
+  border-radius: 8px;
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+
+.pt-item-edit {
+  display: none;
+  flex: none;
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.pt-item:hover .pt-item-edit,
+.pt-item-body:focus-visible .pt-item-edit {
+  display: inline;
 }
 
 .pt-item-text {
@@ -2409,6 +3073,31 @@ textarea::placeholder {
 .pt-item-leave-to {
   opacity: 0;
   scale: 0.96;
+}
+
+/* Too narrow for one row: the title gets its own, with Pause and Send at opposite ends of the next. */
+@media (max-width: 520px) {
+  .pt-dock {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 12px 16px 12px 20px;
+  }
+
+  .pt-copy {
+    flex: 1 0 calc(100% - 64px);
+  }
+
+  .pt-dock-toggle {
+    margin-right: auto;
+  }
+
+  .pt-dock > :not(.pt-grip, .pt-mark, .pt-copy) {
+    order: 1;
+  }
+
+  .pt-cta-more {
+    display: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
