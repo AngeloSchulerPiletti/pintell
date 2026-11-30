@@ -6,6 +6,7 @@ export default defineConfig({
   define: { 'process.env.NODE_ENV': '"production"' },
   build: {
     lib: { entry: 'src/client/index.ts', formats: ['es'], fileName: () => 'client.js' },
+    rollupOptions: { output: { chunkFileNames: '[name].js' } },
     outDir: 'dist',
     emptyOutDir: false,
     target: 'es2020',

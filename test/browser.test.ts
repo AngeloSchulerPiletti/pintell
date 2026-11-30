@@ -2,11 +2,12 @@ import type { Browser, Page } from 'puppeteer-core'
 import type { ChildProcess } from 'node:child_process'
 import { afterAll, beforeAll, beforeEach, expect, setDefaultTimeout, test as bunTest } from 'bun:test'
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
 import puppeteer from 'puppeteer-core'
+import { chrome, chromeArgs } from './chrome'
 
 setDefaultTimeout(40_000)
 
@@ -16,7 +17,6 @@ const example = join(root, 'examples', 'showcase')
 const SESSION = 'browser-test'
 const BRIDGE_PORT = 47960
 const APP = 'http://localhost:5198/'
-const chrome = [process.env.CHROME_PATH, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium'].find(path => path && existsSync(path))
 
 // Without Chrome these are skipped on your machine, but CI must never skip them silently.
 bunTest.skipIf(!process.env.CI)('CI has Chrome', () => expect(chrome).toBeTruthy())
@@ -44,7 +44,7 @@ beforeAll(async () => {
       break
     await wait(200)
   }
-  browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: process.env.CI ? ['--no-sandbox'] : [] })
+  browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: chromeArgs })
 }, 60_000)
 
 afterAll(async () => {
@@ -279,4 +279,43 @@ test('a double click on Send sends once', async () => {
     return count
   })
   expect(sent).toBe(1)
+})
+
+function captureRequests() {
+  return page.evaluate(() => performance.getEntriesByType('resource').filter(entry => /\/dist\/capture\.js/.test(entry.name)).length)
+}
+
+test('the screenshot code loads only when selecting starts', async () => {
+  await wait(600)
+  expect(await captureRequests()).toBe(0)
+  await openWidget()
+  await until(async () => await captureRequests() === 1, 'capture code to load')
+  await addComment('With a picture')
+  await until(async () => await box('.pt-thumb'), 'thumbnail')
+  expect(await captureRequests()).toBe(1)
+  expect(errors).toEqual([])
+})
+
+test('with screenshots off, the screenshot code never loads', async () => {
+  const set = (value: boolean) => page.evaluate(async (screenshots, port, session) => {
+    const { token } = (document.querySelector('pintell-widget') as any).config
+    const socket = new WebSocket(`ws://127.0.0.1:${port}/ws?token=${token}`)
+    await new Promise(resolve => (socket.onopen = resolve))
+    socket.send(JSON.stringify({ type: 'hello', role: 'browser' }))
+    socket.send(JSON.stringify({ type: 'settings', sessionId: session, settings: { screenshots } }))
+    await new Promise(resolve => setTimeout(resolve, 300))
+    socket.close()
+  }, value, BRIDGE_PORT, SESSION)
+  await set(false)
+  try {
+    await page.reload({ waitUntil: 'load' })
+    await wait(800)
+    await openWidget()
+    await addComment('No picture')
+    expect(await captureRequests()).toBe(0)
+    expect(await box('.pt-thumb')).toBeNull()
+  }
+  finally {
+    await set(true)
+  }
 })

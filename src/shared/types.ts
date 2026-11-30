@@ -7,6 +7,25 @@ export interface PintellRect {
   height: number
 }
 
+export type PintellBox = PintellRect
+
+/** Positions in px from the top left of the window, at the moment of the click. */
+export interface PintellLayout {
+  scroll: { x: number, y: number }
+  page: { width: number, height: number }
+  nth: string | null
+  style: string
+  /** Outermost first, ending with the parent. */
+  ancestors: (PintellBox & { name: string, nth: string | null, style: string })[]
+  previous: PintellNeighbor | null
+  next: PintellNeighbor | null
+  /** Headers, sidebars and other regions on screen. */
+  landmarks: (PintellBox & { name: string })[]
+}
+
+/** A sibling, which side of the element it is on, and how many px apart. */
+export type PintellNeighbor = PintellBox & { name: string, side: 'left' | 'right' | 'above' | 'below' | 'overlaps', distance: number }
+
 export interface PintellElement {
   selector: string
   xpath: string
@@ -18,10 +37,12 @@ export interface PintellElement {
   rect: PintellRect
   offsetX: number
   offsetY: number
+  layout?: PintellLayout
 }
 
 export interface PintellScreenshots {
   element?: string
+  /** Only from widgets up to 0.3.9. */
   viewport?: string
 }
 

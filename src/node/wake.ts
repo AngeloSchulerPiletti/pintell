@@ -15,7 +15,7 @@ export function wakeText(comments: PintellComment[]) {
   return [
     `Pintell: the user pinned ${count === 1 ? '1 comment' : `${count} comments`} on their running app in the browser and wants you to work on them now.`,
     ...lines,
-    'Call pintell_get_comments for the full details and screenshots, look at the screenshots with Read, make each change in the source file, then call pintell_resolve with a one-sentence reply for each.',
+    'Call pintell_get_comments for the full details, look at the screenshots with Read when there are any, make each change in the source file, then call pintell_resolve with a one-sentence reply for each.',
   ].join('\n')
 }
 

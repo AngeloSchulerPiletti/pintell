@@ -149,9 +149,10 @@ Press **⌘ + C, then F** (Ctrl on Windows and Linux) in your app. Pintell opens
 - Your text
 - The page URL, window size, pixel ratio, and light or dark mode
 - The element: its **source file:line:col** (added by the Vite plugin), component chain (Vue and React), CSS selector, XPath, text and trimmed HTML
-- Two screenshots: the element with some space around it, and the whole visible screen with the element outlined
+- A layout map: the element's parents, neighbors and the regions on screen, with positions, sizes and distances in px
+- A screenshot of the element and the block around it, with the element outlined. Very large elements get no picture, so your page never freezes
 
-Claude looks at both screenshots before changing code. The skill tells it to start from the source location, make the change, then call `pintell_resolve` with a one-sentence reply you'll see in the browser.
+Claude looks at the screenshot before changing code. The skill tells it to start from the source location, make the change, then call `pintell_resolve` with a one-sentence reply you'll see in the browser.
 
 ## Where comments live, and when they're deleted
 
@@ -163,7 +164,6 @@ your-project/
       comments.json
       screenshots/
         <comment-id>-element.png
-        <comment-id>-viewport.png
 ```
 
 - Each Claude Code session gets its own folder, so comments for different sessions never mix.
@@ -240,7 +240,7 @@ npx pintell start    # start the bridge in the background
 - **"No Claude Code session"**: the plugin's SessionStart hook hasn't run in any session. Restart Claude Code after installing the plugin.
 - **Claude Code asks you to approve each Pintell message**: your session bypasses permissions. See [How Claude gets started](#how-claude-gets-started).
 - **Send works, but Claude doesn't start**: check `crossSessionInbound` in your Claude Code settings. The comments are still waiting, and your next message in the terminal picks them up.
-- **Screenshots look slightly off**: Pintell redraws the page from the DOM, without asking for screen-sharing permission. Images from other origins without CORS headers, some `<canvas>` content and cross-origin iframes come out blank.
+- **Screenshots look slightly off**: Pintell redraws the block from the DOM, without asking for screen-sharing permission. Images from other origins without CORS headers, some `<canvas>` content and cross-origin iframes come out blank.
 
 ## Development
 

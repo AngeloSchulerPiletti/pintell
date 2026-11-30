@@ -3,7 +3,6 @@ import type { Shots } from './capture'
 import type { BridgeToBrowser, ClientConfig, CommentStatus, PintellComment, PintellElement, PintellSettings, SessionInfo } from '../shared/types'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { DEFAULT_ACCENT, DEFAULT_BACKGROUND, DEFAULT_PORT } from '../shared/constants'
-import { captureShots } from './capture'
 import pinImage from './pin.webp'
 import { describeElement, findElement, inspectElement } from './inspect'
 import { EDGE_GAP, ICON_SIZE, clampPanel, iconPoint, nearestSpot, panelFromPoint, shouldMinimize, type IconSpot } from './placement'
@@ -494,6 +493,8 @@ function startPicking() {
   draft.value = null
   menuOpen.value = false
   picking.value = true
+  if (connected.value && sessionId.value && settings.value.screenshots)
+    loadCapture().catch(() => {})
   document.documentElement.style.setProperty('cursor', 'crosshair', 'important')
   window.addEventListener('pointermove', onPickMove, true)
   window.addEventListener('click', onPickClick, true)
@@ -507,6 +508,17 @@ function stopPicking() {
   window.removeEventListener('pointermove', onPickMove, true)
   window.removeEventListener('click', onPickClick, true)
   PICK_SWALLOW.forEach(name => window.removeEventListener(name, swallow, true))
+}
+
+let captureCode: Promise<typeof import('./capture')> | null = null
+
+/** Loads the screenshot code the first time it is needed. */
+function loadCapture() {
+  captureCode ??= import('./capture').catch((error) => {
+    captureCode = null
+    throw error
+  })
+  return captureCode
 }
 
 function draftSpot(clientX: number, clientY: number) {
@@ -524,7 +536,7 @@ function startDraft(target: Element, clientX: number, clientY: number) {
     ...draftSpot(clientX, clientY),
     element: inspectElement(target, clientX, clientY, props.config.root),
     shots: settings.value.screenshots && host.value
-      ? captureShots(target, host.value, accent.value).catch((error) => {
+      ? loadCapture().then(code => code.captureShots(target, host.value!, accent.value)).catch((error) => {
           console.warn('[pintell] screenshot failed', error)
           return null
         })

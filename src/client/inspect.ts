@@ -1,5 +1,6 @@
 import type { PintellElement } from '../shared/types'
 import { SOURCE_ATTR } from '../shared/constants'
+import { describeLayout } from './layout'
 
 const FRAMEWORK_NAMES = /^(?:Transition|TransitionGroup|Teleport|KeepAlive|Suspense|RouterView|RouterLink|NuxtLayout|NuxtPage|NuxtRoot|NuxtErrorBoundary|ClientOnly|RouteProvider|Fragment|StrictMode|Provider|Consumer|Context|ErrorBoundary|Router|Routes|Route|Outlet|InnerLayoutRouter|OuterLayoutRouter|ScrollAndFocusHandler|RenderFromTemplateContext|LoadingBoundary|HotReload|AppRouter|Head|nuxt-root|NuxtRoot)$/i
 
@@ -113,6 +114,7 @@ export function inspectElement(element: Element, clientX: number, clientY: numbe
     rect: { x: Math.round(rect.x), y: Math.round(rect.y), width: Math.round(rect.width), height: Math.round(rect.height) },
     offsetX: rect.width ? (clientX - rect.left) / rect.width : 0.5,
     offsetY: rect.height ? (clientY - rect.top) / rect.height : 0.5,
+    layout: describeLayout(element),
   }
 }
 

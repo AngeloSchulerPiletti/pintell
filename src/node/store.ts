@@ -1,4 +1,4 @@
-import type { NewComment, PintellComment, PintellSettings } from '../shared/types'
+import type { NewComment, PintellLayout, PintellComment, PintellSettings } from '../shared/types'
 import { randomUUID } from 'node:crypto'
 import { copyFile, mkdir, readdir, rename, rm, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -24,6 +24,41 @@ function clean(value: unknown, max: number) {
   return String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
 }
 
+function number(value: unknown) {
+  return Number.isFinite(value) ? Math.round(value as number) : 0
+}
+
+function cleanBox(value: any) {
+  return { name: clean(value?.name, 80), x: number(value?.x), y: number(value?.y), width: number(value?.width), height: number(value?.height) }
+}
+
+function cleanNth(value: unknown) {
+  return typeof value === 'string' && /^\d{1,4}\/\d{1,4}$/.test(value) ? value : null
+}
+
+function cleanNeighbor(value: any): PintellLayout['next'] {
+  if (!value || typeof value !== 'object')
+    return null
+  const side = ['left', 'right', 'above', 'below'].includes(value.side) ? value.side : 'overlaps'
+  return { ...cleanBox(value), side, distance: number(value.distance) }
+}
+
+function cleanLayout(value: any): PintellLayout | undefined {
+  if (!value || typeof value !== 'object')
+    return undefined
+  const list = (items: unknown, max: number): any[] => Array.isArray(items) ? items.slice(0, max) : []
+  return {
+    scroll: { x: number(value.scroll?.x), y: number(value.scroll?.y) },
+    page: { width: number(value.page?.width), height: number(value.page?.height) },
+    nth: cleanNth(value.nth),
+    style: clean(value.style, 300),
+    ancestors: list(value.ancestors, 6).map(item => ({ ...cleanBox(item), nth: cleanNth(item?.nth), style: clean(item?.style, 300) })),
+    previous: cleanNeighbor(value.previous),
+    next: cleanNeighbor(value.next),
+    landmarks: list(value.landmarks, 8).map(cleanBox),
+  }
+}
+
 function cleanElement(element: NewComment['element']): NewComment['element'] {
   const source = typeof element?.source === 'string' && SOURCE.test(element.source) ? element.source : null
   return {
@@ -35,6 +70,7 @@ function cleanElement(element: NewComment['element']): NewComment['element'] {
     html: String(element?.html ?? '').slice(0, 1600),
     components: Array.isArray(element?.components) ? element.components.slice(0, 8).map(name => clean(name, 80)) : [],
     source,
+    layout: cleanLayout(element?.layout),
   }
 }
 
