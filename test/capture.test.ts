@@ -72,18 +72,33 @@ const shoot = (selector: string) => page.evaluate(async (query) => {
 
 const block = (selector: string) => page.evaluate(query => (window as any).capture.pickBlock(document.querySelector(query))?.id ?? null, selector)
 
-test('a 15,000-element page does not freeze', async () => {
-  await load(card + rows(15_000))
-  const longest = await page.evaluate(async () => {
-    const tasks: number[] = []
-    new PerformanceObserver(list => list.getEntries().forEach(entry => tasks.push(entry.duration))).observe({ type: 'longtask' })
-    await new Promise(resolve => setTimeout(resolve, 400))
+// Compared on the same machine: a fixed limit in ms would mostly measure how fast that machine is.
+test('a 15,000-element page freezes far less than copying all of it would', async () => {
+  const library = await Bun.build({ entrypoints: [join(import.meta.dir, '..', 'node_modules', 'modern-screenshot', 'dist', 'index.mjs')], target: 'browser', format: 'esm' })
+  const code = await library.outputs[0].text()
+  const domToCanvas = code.match(/export\s*\{[^}]*?(?:([\w$]+) as )?domToCanvas\b[^}]*\};?\s*$/)
+  const copyAll = `${code.replace(/export\s*\{[^}]*\};?\s*$/, '')};window.copyAll=${domToCanvas?.[1] ?? 'domToCanvas'}`
+  const longest = (run: string) => page.evaluate(`(async () => {
+    const tasks = []
+    const observer = new PerformanceObserver(list => list.getEntries().forEach(entry => tasks.push(entry.duration)))
+    observer.observe({ type: 'longtask' })
+    await new Promise(resolve => setTimeout(resolve, 500))
     tasks.length = 0
-    await (window as any).capture.captureShots(document.querySelector('#button'), document.querySelector('pintell-host'), 'red')
-    await new Promise(resolve => setTimeout(resolve, 300))
+    await ${run}
+    await new Promise(resolve => setTimeout(resolve, 500))
+    observer.disconnect()
     return Math.max(0, ...tasks)
-  })
-  expect(longest).toBeLessThan(200)
+  })()`) as Promise<number>
+  const capture = `window.capture.captureShots(document.querySelector('#button'), document.querySelector('pintell-host'), 'red')`
+  await load(card + rows(100))
+  const small = await longest(capture)
+  await load(card + rows(15_000))
+  const big = await longest(capture)
+  await page.evaluate(`(() => { ${copyAll} })()`)
+  const all = await longest('window.copyAll(document.documentElement, { width: innerWidth, height: innerHeight })')
+  console.log(`longest task: ${Math.round(small)} ms on 100 elements, ${Math.round(big)} ms on 15,000, ${Math.round(all)} ms copying everything`)
+  expect(all).toBeGreaterThan(500)
+  expect(big).toBeLessThan(all / 5)
 })
 
 test('scrolling meanwhile does not move the outline', async () => {
