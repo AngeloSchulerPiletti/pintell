@@ -43,12 +43,23 @@ test('a draft moved to another session survives adding another comment and sendi
   send({ type: 'add', sessionId: 'sa', comment: comment('live test'), shots: { element: PNG } })
   await until(m => m.type === 'comments' && m.sessionId === 'sa' && m.comments.length === 2)
   inbox.length = 0
+  const before = JSON.parse(readFileSync(join(project, '.pintell', 'sa', 'comments.json'), 'utf8'))
+  const edited = before.find((c: any) => c.text === 'live test')
+  send({ type: 'update', sessionId: 'sa', id: edited.id, text: '  live edited ' })
+  await until(m => m.type === 'comments' && m.comments.some((c: any) => c.id === edited.id && c.text === 'live edited' && c.screenshots.element === edited.screenshots.element))
+  send({ type: 'update', sessionId: 'sa', id: edited.id, text: 'live test' })
+  await until(m => m.type === 'comments' && m.comments.some((c: any) => c.id === edited.id && c.text === 'live test'))
+  inbox.length = 0
   send({ type: 'send', sessionId: 'sa', wake: true })
   const after = await until(m => m.type === 'comments' && m.sessionId === 'sa' && m.comments.every((c: any) => c.status === 'sent'))
   expect(after.comments.map((c: any) => c.text).sort()).toEqual(['junk draft', 'live test'])
   const file = JSON.parse(readFileSync(join(project, '.pintell', 'sa', 'comments.json'), 'utf8'))
   expect(file).toHaveLength(2)
   expect(existsSync(join(project, '.pintell', 'sa', 'screenshots', `${file[0].id}-element.png`))).toBe(true)
+  inbox.length = 0
+  send({ type: 'update', sessionId: 'sa', id: edited.id, text: 'changed after sending' })
+  const late = await until(m => m.type === 'comments' && m.sessionId === 'sa')
+  expect(late.comments.find((c: any) => c.id === edited.id).text).toBe('live test')
   ws.close()
 }, 20_000)
 

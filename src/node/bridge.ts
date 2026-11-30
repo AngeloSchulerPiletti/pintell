@@ -217,7 +217,7 @@ export async function startBridge() {
       case 'update':
         await updateComments(session.cwd, session.id, (comments) => {
           const comment = comments.find(item => item.id === message.id)
-          if (comment && message.text.trim()) {
+          if (comment?.status === 'draft' && message.text.trim()) {
             comment.text = message.text.trim().slice(0, 5000)
             comment.updatedAt = new Date().toISOString()
           }
