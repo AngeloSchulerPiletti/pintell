@@ -29,7 +29,8 @@ export default defineConfig([
     entry: { react: 'src/react/index.tsx' },
     format: 'esm',
     outExtension: () => ({ js: '.mjs' }),
-    platform: 'browser',
+    // Not 'browser': esbuild would replace process.env.NODE_ENV with "development" here, for every app.
+    platform: 'neutral',
     target: 'es2020',
     outDir: 'dist',
     external,

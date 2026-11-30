@@ -6,18 +6,20 @@ export type PintellProps = Partial<ClientConfig> & {
   force?: boolean
 }
 
+// Written out in full so the app's own build replaces it. When it can't be read, nothing starts.
 function isProduction() {
   try {
     return process.env.NODE_ENV === 'production'
   }
   catch {
-    return false
+    return true
   }
 }
 
+/** Never reads the token in production: bundlers would write it into the public files. */
 function envToken() {
   try {
-    return process.env.NEXT_PUBLIC_PINTELL_TOKEN
+    return process.env.NODE_ENV === 'production' ? undefined : process.env.NEXT_PUBLIC_PINTELL_TOKEN
   }
   catch {
     return undefined
