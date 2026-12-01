@@ -43,7 +43,7 @@ so I can comment on my app in the browser and send it to you.
 ```
 Browser (your app, dev mode)        Pintell bridge (127.0.0.1:4747)       Claude Code session
 pin a comment on an element  ──▶   saves it in .pintell/<session-id>/  ──▶ pintell_get_comments
-press Send                    ──▶   starts the session's next turn         reads screenshots, edits code
+press Send                    ──▶   starts the session's next turn         reads the screenshot, edits code
 see Claude's reply            ◀──   live over WebSocket               ◀── pintell_resolve
 ```
 
@@ -149,7 +149,7 @@ Pintell only runs in development. The Vite plugin and the Nuxt module do nothing
 
 ## Use it
 
-Press **⌘ + C, then F** (Ctrl on Windows and Linux) in your app. Pintell opens at the bottom of the screen, already selecting:
+Press **⌘ + C, then F** (Ctrl on Linux) in your app. Pintell opens at the bottom of the screen, already selecting:
 
 1. **Select an element.** Hover anything and click it.
 2. **Tell Claude what to change** and press **⌘↵**. A pin sticks where you clicked, and Pintell is ready for the next element right away.
@@ -194,8 +194,8 @@ your-project/
 
 - Each Claude Code session gets its own folder, so comments for different sessions never mix.
 - When you switch the target session in the widget, your unsent drafts move with you.
-- **Deleting a comment deletes its screenshots.**
-- **When a session ends, its folder is deleted.** Turn off **Delete comments when the session ends** in the widget settings to keep them. Folders left behind by a crashed session are cleaned up the next time a session starts in that project.
+- **Deleting a comment deletes its screenshot.**
+- **When a session ends, its sent comments are deleted.** Turn off **Delete comments when the session ends** in the widget settings to keep them. Unsent comments are always kept, in `.pintell/unsent/`, and move to your next session in that project. Folders left behind by a crashed session are cleaned up the next time a session starts in that project.
 - Pintell adds `.pintell/` to `.git/info/exclude`, so it never shows up in `git status`. It doesn't touch your `.gitignore`.
 
 ## How Claude gets started
@@ -219,7 +219,7 @@ Either way, the next message you type in the terminal also tells Claude that com
 
 ## Settings
 
-In the widget (click "Sending to …"):
+In the widget (click the sliders icon next to the X):
 
 - **Delete comments when the session ends**: on by default
 - **Take screenshots**: on by default
@@ -277,7 +277,7 @@ bun test           # source transforms + end-to-end bridge/hooks/MCP flow
 node scripts/browser-check.mjs vite-vue   # drives an example in headless Chrome
 ```
 
-Examples live in `examples/` (`vite-vue`, `vite-react`, `nuxt`, and `showcase` for the README images). `node scripts/showcase.mjs <folder>` captures the widget step by step, and `node scripts/compose.mjs <folder>` frames those captures into `docs/social/`. The Claude plugin bundle in `claude-plugin/dist` is committed, because Claude Code installs plugins straight from the repo.
+Examples live in `examples/` (`vite-vue`, `vite-react`, `nuxt`, `dashboard` for the README images, and `showcase` for the social images). `node scripts/readme-shots.mjs <folder>` captures the dashboard and `node scripts/compose-readme.mjs <folder>` frames it into `docs/readme/`. `node scripts/showcase.mjs <folder>` and `node scripts/compose.mjs <folder>` do the same for `docs/social/`. The capture scripts need Chrome on macOS, and `readme-shots.mjs` deletes `examples/dashboard/.pintell`. The Claude plugin bundle in `claude-plugin/dist` is committed, because Claude Code installs plugins straight from the repo.
 
 ## License
 
@@ -306,4 +306,4 @@ Instructions for an AI agent setting Pintell up in the user's project. Do every 
    - open the app, click the page, and press **⌘ C F** (Ctrl C F on Linux),
    - click anything, write what should change, and press **Send to Claude**.
 
-When the user sends comments later, use the `pintell_get_comments` tool, look at each comment's screenshots, make the change, and reply with `pintell_resolve`. The `pintell` skill in the plugin has the details.
+When the user sends comments later, use the `pintell_get_comments` tool, look at each comment's screenshot if it has one, use `element.layout` for positions, make the change, and reply with `pintell_resolve`. The `pintell` skill in the plugin has the details.
