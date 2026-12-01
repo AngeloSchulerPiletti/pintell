@@ -246,6 +246,18 @@ for (const width of [375, 320]) {
   })
 }
 
+test('the Send button label keeps its space, and shortens in a narrow window', async () => {
+  // innerText is what the user sees. textContent keeps spaces that the layout drops.
+  const label = () => page.evaluate(() => document.querySelector('pintell-widget')?.shadowRoot?.querySelector<HTMLElement>('.pt-dock .pt-cta')?.innerText ?? null)
+  await openWidget()
+  await addComment('Label')
+  await settled('.pt-dock .pt-cta')
+  expect(await label()).toBe('Send to Claude')
+  await page.setViewport({ width: 480, height: 800 })
+  await settled('.pt-dock .pt-cta')
+  expect(await label()).toBe('Send')
+})
+
 test('folding and sending while selecting logs no errors', async () => {
   await openWidget()
   await addComment('First')

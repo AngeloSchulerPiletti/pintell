@@ -1700,7 +1700,8 @@ onBeforeUnmount(() => slotObserver?.disconnect())
               :disabled="!session"
               @click="send"
             >
-              Send<span class="pt-cta-more"> to Claude</span>
+              <!-- One flex item, so the space before "to" survives. -->
+              <span>Send<span class="pt-cta-more"> to Claude</span></span>
             </button>
             <button
               v-else
