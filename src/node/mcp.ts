@@ -2,7 +2,7 @@ import process from 'node:process'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import WebSocket from 'ws'
-import { z } from 'zod'
+import * as z from 'zod'
 import { VERSION } from '../shared/constants'
 import { ensureBridge } from './ensure-bridge'
 import { port } from './paths'
@@ -106,6 +106,8 @@ export async function startMcp(cliPath: string) {
   server.registerTool('pintell_get_comments', {
     description: 'Get the Pintell comments the user sent from the browser to this session. By default returns the ones not resolved yet and marks newly sent ones as seen.',
     inputSchema: { all: z.boolean().optional().describe('Include resolved comments too.') },
+    // Not read-only: it marks sent comments as seen.
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, async ({ all }) => {
     try {
       const result = await bridge.call<{ comments: unknown[] }>('list', { all: all === true })
@@ -121,6 +123,8 @@ export async function startMcp(cliPath: string) {
   server.registerTool('pintell_resolve', {
     description: 'Mark a Pintell comment as done, with a short reply the user sees next to it in the browser.',
     inputSchema: { id: z.string(), reply: z.string().describe('One sentence about what you changed.') },
+    // Destructive: a new reply replaces the previous one.
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   }, async ({ id, reply }) => {
     try {
       return text(await bridge.call('resolve', { id, reply }))
@@ -133,6 +137,8 @@ export async function startMcp(cliPath: string) {
   server.registerTool('pintell_reply', {
     description: 'Reply to a Pintell comment without resolving it, for example to ask a question.',
     inputSchema: { id: z.string(), reply: z.string() },
+    // Destructive: a new reply replaces the previous one.
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   }, async ({ id, reply }) => {
     try {
       return text(await bridge.call('reply', { id, reply }))
@@ -145,6 +151,7 @@ export async function startMcp(cliPath: string) {
   server.registerTool('pintell_open', {
     description: 'Open the Pintell comment widget in every browser tab running the app in dev mode, with this session pre-selected.',
     inputSchema: {},
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, async () => {
     try {
       const result = await bridge.call<{ browsers: number }>('open')
