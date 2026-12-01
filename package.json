@@ -1,6 +1,6 @@
 {
   "name": "pintell",
-  "version": "0.3.10",
+  "version": "0.3.11",
   "description": "Pin comments on your running frontend and send them to a Claude Code session in your terminal.",
   "type": "module",
   "license": "MIT",
@@ -65,7 +65,7 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "magic-string": "^0.30.17",
     "ws": "^8.18.3",
-    "zod": "^3.25.0"
+    "zod": "^4.6.7"
   },
   "peerDependencies": {
     "@vue/compiler-sfc": ">=3.3",
