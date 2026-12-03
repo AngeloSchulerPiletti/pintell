@@ -54,7 +54,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "rm -rf dist && vite build && tsup && tsc -p tsconfig.types.json && cp src/nuxt/nuxt-plugin.d.mts dist/nuxt-plugin.d.mts",
+    "build": "rm -rf dist && vite build && tsup && tsc -p tsconfig.types.json && cp src/nuxt/nuxt-plugin.d.mts dist/nuxt-plugin.d.mts && mkdir -p claude-plugin/dist/web && cp dist/*.js claude-plugin/dist/web/",
     "dev:client": "vite build --watch",
     "typecheck": "vue-tsc --noEmit",
     "test": "bun test",

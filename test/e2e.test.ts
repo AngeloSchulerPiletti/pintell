@@ -239,3 +239,33 @@ test('unsent comments survive switching sessions and closing the terminal', asyn
     third.kill()
   }
 }, 20_000)
+
+test('serves the widget to local pages and prints a bookmarklet that loads it', async () => {
+  expect(spawnSync('node', [CLI, 'start'], { env, encoding: 'utf8' }).status).toBe(0)
+  const base = `http://127.0.0.1:${PORT}/web`
+  const local = { origin: 'http://localhost:5173' }
+
+  const client = await fetch(`${base}/client.js`, { headers: local })
+  expect(client.status).toBe(200)
+  expect(client.headers.get('content-type')).toContain('text/javascript')
+  expect(client.headers.get('access-control-allow-origin')).toBe(local.origin)
+  const code = await client.text()
+  expect(code).toContain('mount')
+  for (const chunk of code.matchAll(/import\("\.\/([\w-]+\.js)"\)/g))
+    expect((await fetch(`${base}/${chunk[1]}`, { headers: local })).status).toBe(200)
+
+  expect((await fetch(`${base}/client.js`, { headers: { origin: 'https://example.com' } })).status).toBe(403)
+  expect((await fetch(`${base}/missing.js`, { headers: local })).status).toBe(404)
+  expect((await fetch(`${base}/..%2Ftoken`, { headers: local })).status).toBe(404)
+  expect((await fetch(`${base}/pintell.mjs`, { headers: local })).status).toBe(404)
+
+  const token = readFileSync(join(home, 'token'), 'utf8').trim()
+  const printed = spawnSync('node', [CLI, 'bookmarklet', '--root', project], { env, encoding: 'utf8' })
+  expect(printed.status).toBe(0)
+  const url = printed.stdout.trim()
+  expect(url.startsWith('javascript:')).toBe(true)
+  const source = decodeURIComponent(url.slice('javascript:'.length))
+  expect(source).toContain(`http://127.0.0.1:${PORT}/web/client.js`)
+  expect(source).toContain(JSON.stringify({ port: PORT, token, root: project }))
+  expect(() => new Function(source)).not.toThrow()
+})

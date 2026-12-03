@@ -6,8 +6,9 @@ import { timingSafeEqual } from 'node:crypto'
 import { createReadStream, existsSync, mkdirSync, watch } from 'node:fs'
 import { createServer } from 'node:http'
 import { pipeline } from 'node:stream'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import process from 'node:process'
+import { fileURLToPath } from 'node:url'
 import { WebSocketServer } from 'ws'
 import { PROTOCOL, VERSION } from '../shared/constants'
 import { port, screenshotsDir, sessionsDir } from './paths'
@@ -49,6 +50,22 @@ function allowedOrigin(origin: string | undefined) {
   catch {
     return false
   }
+}
+
+// The widget bundle, for pages that load it from the bridge (the bookmarklet). It sits next to the
+// npm package's cli.mjs, and in web/ next to the Claude Code plugin's bundle.
+const here = dirname(fileURLToPath(import.meta.url))
+const WIDGET_DIRS = [join(here, 'web'), here]
+
+function widgetFile(name: string) {
+  if (!/^[\w-]+\.js$/.test(name))
+    return null
+  for (const dir of WIDGET_DIRS) {
+    const file = join(dir, name)
+    if (existsSync(file))
+      return file
+  }
+  return null
 }
 
 function requestToken(request: IncomingMessage, url: URL) {
@@ -259,6 +276,19 @@ export async function startBridge() {
     if (url.pathname === '/health') {
       response.setHeader('content-type', 'application/json')
       response.end(JSON.stringify({ name: 'pintell', version: VERSION, protocol: PROTOCOL }))
+      return
+    }
+    const widget = url.pathname.match(/^\/web\/([^/]+)$/)
+    if (widget) {
+      const file = allowedOrigin(origin) ? widgetFile(widget[1]) : null
+      if (!file) {
+        response.statusCode = allowedOrigin(origin) ? 404 : 403
+        response.end()
+        return
+      }
+      response.setHeader('content-type', 'text/javascript; charset=utf-8')
+      response.setHeader('cache-control', 'no-cache')
+      pipeline(createReadStream(file), response, () => {})
       return
     }
     if (!safeEqual(requestToken(request, url), token) || !allowedOrigin(origin)) {
