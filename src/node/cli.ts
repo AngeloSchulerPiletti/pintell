@@ -3,7 +3,7 @@ import process from 'node:process'
 import { VERSION } from '../shared/constants'
 import { bookmarklet } from './bookmarklet'
 import { startBridge } from './bridge'
-import { bridgeHealth, ensureBridge } from './ensure-bridge'
+import { bridgeHealth, ensureBridge, restartBridge } from './ensure-bridge'
 import { runHook } from './hooks'
 import { startMcp } from './mcp'
 import { port } from './paths'
@@ -18,6 +18,7 @@ const help = `pintell ${VERSION}
 Usage:
   pintell bridge           run the local bridge in the foreground
   pintell start            start the bridge in the background if it is not running
+  pintell restart          stop the running bridge and start this version's
   pintell status           show the bridge and the registered Claude Code sessions
   pintell token            print the token browser widgets use to reach the bridge
   pintell bookmarklet [--root <dir>]
@@ -27,6 +28,30 @@ Usage:
   pintell hook <name>      run a Claude Code hook: session-start, prompt, session-end
 `
 
+/**
+ * Reads `--root <dir>` or `--root=<dir>`, and refuses anything else.
+ */
+function rootOption(args: string[]) {
+  let root: string | undefined
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index]
+    if (arg.startsWith('--root=')) {
+      root = arg.slice('--root='.length)
+    }
+    else if (arg === '--root') {
+      root = args[++index]
+      if (!root || root.startsWith('-'))
+        throw new Error('--root needs a folder')
+    }
+    else {
+      throw new Error(`unknown option ${arg}`)
+    }
+    if (!root)
+      throw new Error('--root needs a folder')
+  }
+  return root
+}
+
 async function main() {
   switch (command) {
     case 'bridge':
@@ -34,6 +59,9 @@ async function main() {
       break
     case 'start':
       process.stdout.write(await ensureBridge(cliPath) ? `bridge running on 127.0.0.1:${port}\n` : 'could not start the bridge\n')
+      break
+    case 'restart':
+      process.stdout.write(await restartBridge(cliPath) ? `bridge restarted on 127.0.0.1:${port}\n` : 'could not restart the bridge\n')
       break
     case 'status': {
       const health = await bridgeHealth()
@@ -46,10 +74,7 @@ async function main() {
       process.stdout.write(`${getToken()}\n`)
       break
     case 'bookmarklet': {
-      const at = rest.indexOf('--root')
-      const root = at === -1 ? undefined : rest[at + 1]
-      if (at !== -1 && !root)
-        throw new Error('--root needs a folder')
+      const root = rootOption(rest)
       process.stdout.write(`${bookmarklet({ port, token: getToken(), root })}\n`)
       process.stderr.write([
         '',

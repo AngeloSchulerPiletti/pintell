@@ -1040,4 +1040,3 @@ export {
   It as captureShots,
   Rt as pickBlock
 };
-//# sourceMappingURL=capture.js.map

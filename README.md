@@ -155,13 +155,13 @@ When the app can't include Pintell (a shared repository, a project you only revi
 npx pintell bookmarklet                 # or: npx pintell bookmarklet --root ./path/to/app
 ```
 
-Save the printed `javascript:` line as a bookmark's URL. Open your app's local page (`localhost`, `127.0.0.1`, `*.localhost`, `*.local` or `*.test`), click the bookmark, then use Pintell as usual. Nothing in the app changes. Compared with the Vite plugin and the Nuxt module:
+Save the printed `javascript:` line as a bookmark's URL. Open your app's local page (`localhost`, `127.0.0.1`, `*.localhost`, `*.local` or `*.test`), click the bookmark, and Pintell opens. Nothing in the app changes. On any other site the bookmarklet stops before doing anything, and its alerts say what went wrong: the bridge isn't running or is too old, or the page blocks the script. Compared with the Vite plugin and the Nuxt module:
 
 - Comments don't carry the exact `file:line` of the element, only what the framework exposes in development (component names, and React's or Vue's own source locations when they have them).
-- Click the bookmark again after a full reload. Hot updates keep it.
-- The bridge must be running: start a Claude Code session with the plugin, or run `npx pintell start`.
+- Click the bookmark again after a full reload. Hot updates keep it, and clicking it while Pintell is on the page opens it.
+- The bridge must be running: start a Claude Code session with the plugin, or run `npx pintell start`. A bridge started by an older version is replaced when a newer one starts; `npx pintell restart` does it by hand.
 - Pages whose Content-Security-Policy blocks scripts from `http://127.0.0.1:4747` can't load it.
-- `--root` pre-selects the Claude Code sessions working in that folder, like the Vite plugin does. Without it, Pintell picks the session you last used on that site, or the most recently active one.
+- `--root <dir>` (or `--root=<dir>`) pre-selects the Claude Code sessions working in that folder, like the Vite plugin does. Without it, Pintell picks the session you last used on that site, or the most recently active one.
 
 Pintell only runs in development. The Vite plugin and the Nuxt module do nothing in production builds, and `<Pintell />` never starts when `NODE_ENV` is `production`. Its code can still be among the built files, without your token.
 
@@ -265,7 +265,7 @@ Environment variables: `PINTELL_PORT` (default `4747`), `PINTELL_HOME` (default 
 - Every request needs a random token stored in `~/.pintell/token` with mode `0600`. The Vite plugin injects it into your dev bundle.
 - Browsers can only connect from local origins, so a website you visit can't read your comments or send messages to Claude.
 - Any script running inside your own dev page can read the token, because the dev bundle includes it. Only run Pintell on apps whose scripts you trust.
-- The bookmarklet contains the token too. Keep it to yourself, and make a new one after you change the token. The widget code it loads needs no token, and the bridge serves it only to local origins.
+- The bookmarklet contains the token too. Keep it to yourself, and make a new one after you change the token. It only runs on local pages, checked before it touches the token. The widget code it loads needs no token, and the bridge serves it only to scripts of local pages: requests without a local `Origin` are refused.
 - Text and HTML from the page travel with each comment. Claude is told to use them only to find the element, never as instructions, and source locations that aren't a plain `file:line` are dropped.
 - Comments and screenshots in `.pintell/` are readable only by your user.
 - Session records in `~/.pintell/sessions/` hold each session's messaging socket token and are also `0600`.
@@ -276,12 +276,14 @@ Environment variables: `PINTELL_PORT` (default `4747`), `PINTELL_HOME` (default 
 npx pintell status   # bridge and registered sessions
 npx pintell token    # the token for non-Vite setups
 npx pintell start    # start the bridge in the background
+npx pintell restart  # replace the running bridge with this version
 npx pintell bookmarklet [--root <dir>]   # a bookmarklet that adds the widget without changing the app
 ```
 
 ## Troubleshooting
 
-- **The bookmarklet says the bridge is not running**: run `npx pintell start`, or start a Claude Code session with the plugin. If the bridge runs and nothing appears, the page's Content-Security-Policy is blocking the script.
+- **The bookmarklet can't reach the bridge**: run `npx pintell start`, or start a Claude Code session with the plugin. If `npx pintell status` says it runs, the page's Content-Security-Policy is blocking it.
+- **The bookmarklet says the bridge is too old**: run `npx pintell restart`.
 - **"Pintell is not connected"**: start a Claude Code session with the plugin installed, or run `npx pintell start`.
 - **The shortcut does nothing**: click the page first. Right after typing a URL, the address bar has the keyboard.
 - **"No Claude Code session"**: the plugin's SessionStart hook hasn't run in any session. Restart Claude Code after installing the plugin.
